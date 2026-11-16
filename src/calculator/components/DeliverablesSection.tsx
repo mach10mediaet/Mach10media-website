@@ -1,4 +1,5 @@
 import React from 'react';
+import type { VideoStyleSplit } from '../types';
 import { DeliverableRow } from './DeliverableRow';
 import { TogglePair } from './TogglePair';
 
@@ -12,6 +13,7 @@ interface DeliverablesSectionProps {
     key: 'videoCount' | 'photoCount' | 'graphicCount' | 'storyCount' | 'engagementReport',
     value: number | boolean
   ) => void;
+  videoStyleSplit: VideoStyleSplit;
   videoTierUnlocked: boolean;
   visualTierUnlocked: boolean;
   storyTierUnlocked: boolean;
@@ -26,12 +28,17 @@ export const DeliverablesSection: React.FC<DeliverablesSectionProps> = ({
   storyCount,
   engagementReport,
   onUpdateDeliverable,
+  videoStyleSplit,
   videoTierUnlocked,
   visualTierUnlocked,
   storyTierUnlocked,
   totalPosts,
   isEngagementWaived,
 }) => {
+  const videoSplitHint =
+    videoStyleSplit.isLinked && videoCount > 0
+      ? `Split: ${videoStyleSplit.primaryCount} ${videoStyleSplit.primaryLabel} + ${videoStyleSplit.secondaryCount} ${videoStyleSplit.secondaryLabel}`
+      : null;
   return (
     <section className="pt-8 pb-8">
       <div className="mb-5 flex items-baseline justify-between">
@@ -54,6 +61,7 @@ export const DeliverablesSection: React.FC<DeliverablesSectionProps> = ({
           max={30}
           onChange={(val) => onUpdateDeliverable('videoCount', val)}
           tierUnlocked={videoTierUnlocked}
+          hint={videoSplitHint}
         />
 
         <DeliverableRow

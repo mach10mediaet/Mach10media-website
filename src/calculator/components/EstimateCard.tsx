@@ -1,8 +1,19 @@
 import React, { useState } from 'react';
-import type { CalculationBreakdown } from '../types';
-import { formatETB } from '../utils/pricing';
+import type { CalculationBreakdown, VideoStyleKey } from '../types';
+import { formatETB, isLinkedVideoStyle } from '../utils/pricing';
 import { ArrowUpRight, Check } from 'lucide-react';
-import { INDUSTRY_OPTIONS, VIDEO_STYLE_OPTIONS } from '../constants/defaults';
+import {
+  INDUSTRY_OPTIONS,
+  LINKED_VIDEO_STYLE_PAIRS,
+  VIDEO_STYLE_OPTIONS,
+} from '../constants/defaults';
+
+function resolveStyleBadge(style: VideoStyleKey): string {
+  if (isLinkedVideoStyle(style)) {
+    return LINKED_VIDEO_STYLE_PAIRS[style].badge;
+  }
+  return VIDEO_STYLE_OPTIONS.find((v) => v.key === style)?.badge || 'Essential';
+}
 
 interface EstimateCardProps {
   breakdown: CalculationBreakdown;
@@ -75,11 +86,19 @@ export const EstimateCard: React.FC<EstimateCardProps> = ({ breakdown }) => {
 
   const industryLabel =
     INDUSTRY_OPTIONS.find((i) => i.key === breakdown.industryScale)?.badge || 'Standard';
-  const styleLabel =
-    VIDEO_STYLE_OPTIONS.find((v) => v.key === breakdown.videoStyle)?.badge || 'Essential';
+  const styleLabel = resolveStyleBadge(breakdown.videoStyle);
+  const { videoStyleSplit } = breakdown;
 
-  const activeCoreItems = [
-    { label: 'Video & Reels (9:16)', qty: breakdown.videoCount, unit: 'Videos' },
+  const activeCoreItems: { label: string; subLabel?: string; qty: number; unit: string }[] = [
+    {
+      label: 'Video & Reels (9:16)',
+      subLabel:
+        videoStyleSplit.isLinked && breakdown.videoCount > 0
+          ? `${videoStyleSplit.primaryCount} ${videoStyleSplit.primaryLabel} + ${videoStyleSplit.secondaryCount} ${videoStyleSplit.secondaryLabel}`
+          : undefined,
+      qty: breakdown.videoCount,
+      unit: 'Videos',
+    },
     { label: 'Photography', qty: breakdown.photoCount, unit: 'Photos' },
     { label: 'Graphic Design', qty: breakdown.graphicCount, unit: 'Posts' },
     { label: 'Social Stories', qty: breakdown.storyCount, unit: 'Frames' },
@@ -158,9 +177,16 @@ export const EstimateCard: React.FC<EstimateCardProps> = ({ breakdown }) => {
 
         <dl className="space-y-2">
           {activeCoreItems.map((item) => (
-            <div key={item.label} className="flex items-center justify-between text-xs">
-              <dt className="font-light text-[#e5e5e5]">{item.label}</dt>
-              <dd className="font-mono text-[11px] tracking-[0.12em] text-white tabular-nums uppercase">
+            <div key={item.label} className="flex items-start justify-between gap-3 text-xs">
+              <div>
+                <dt className="font-light text-[#e5e5e5]">{item.label}</dt>
+                {item.subLabel && (
+                  <p className="mt-0.5 font-mono text-[10px] tracking-[0.1em] text-[#F9A136]/85">
+                    {item.subLabel}
+                  </p>
+                )}
+              </div>
+              <dd className="shrink-0 font-mono text-[11px] tracking-[0.12em] text-white tabular-nums uppercase">
                 {item.qty} {item.unit}
               </dd>
             </div>

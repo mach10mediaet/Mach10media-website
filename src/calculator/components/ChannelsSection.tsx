@@ -169,7 +169,7 @@ export const ChannelsSection: React.FC<ChannelsSectionProps> = ({
                         title="X Posts"
                         specs="Short copy + 16:9 or 1:1 visual"
                         value={channels.x.postCount}
-                        max={60}
+                        max={30}
                         onChange={(val) => onUpdateX('postCount', val)}
                       />
                       <DeliverableRow
@@ -205,7 +205,7 @@ export const ChannelsSection: React.FC<ChannelsSectionProps> = ({
                         title="LinkedIn Posts"
                         specs="Long-form copy + 4:5 or 1:1 visual"
                         value={channels.linkedin.postCount}
-                        max={40}
+                        max={30}
                         onChange={(val) => onUpdateLinkedIn('postCount', val)}
                       />
                       <DeliverableRow

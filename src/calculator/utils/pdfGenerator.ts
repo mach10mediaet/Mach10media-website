@@ -13,9 +13,11 @@ const STYLE_LABELS: Record<VideoStyleKey, string> = {
   talkingHead: 'Talking Head & Reels',
   lifestyle: 'Lifestyle & B-Roll',
   commercial: 'Commercial Set',
+  talkingHead_lifestyle: 'Talking Head + Lifestyle',
+  lifestyle_commercial: 'Lifestyle + Commercial',
 };
 
-// Palette (RGB)
+// Palette (RGB) — mirrors the site: carbon page, white editorial type, amber accents.
 const CARBON: [number, number, number] = [8, 8, 8];
 const WHITE: [number, number, number] = [245, 245, 245];
 const MUTED: [number, number, number] = [138, 138, 138];
@@ -85,32 +87,76 @@ function label(doc: jsPDF, text: string, x: number, y: number, space = 0.25) {
   doc.setCharSpace(0);
 }
 
+/** Right-aligned letterspaced label — width includes the manual char space. */
+function labelRight(doc: jsPDF, text: string, rightEdge: number, y: number, space = 0.25) {
+  const w = doc.getTextWidth(text) + space * Math.max(0, text.length - 1);
+  doc.setCharSpace(space);
+  doc.text(text, rightEdge - w, y);
+  doc.setCharSpace(0);
+}
+
 function hairline(doc: jsPDF, y: number, color = HAIRLINE) {
   doc.setDrawColor(color[0], color[1], color[2]);
   doc.setLineWidth(0.2);
   doc.line(LEFT, y, RIGHT, y);
 }
 
-function drawFooter(doc: jsPDF, logo: string | null) {
+/** Editorial section header — amber index numeral + tracked caps title + right tally,
+ *  matching the numbered sections on the Rates page (01 Brand Profile / 02 Baseline…). */
+function sectionHeader(doc: jsPDF, num: string, title: string, tally: string | null, y: number) {
+  style(doc, 'bold', 7.5, AMBER);
+  doc.text(num, LEFT, y);
+
+  style(doc, 'bold', 7.5, WHITE);
+  label(doc, title, LEFT + 6.5, y, 0.3);
+
+  if (tally) {
+    style(doc, 'bold', 7, AMBER);
+    doc.text(tally, RIGHT, y, { align: 'right' });
+  }
+}
+
+/* Footer block — numbered 01 TERMS / 02 CONNECT columns and a coordinates baseline,
+   mirroring the redesigned site footer (01 Site Map / 02 The Studio / 03 Connect). */
+function drawFooter(doc: jsPDF) {
   hairline(doc, FOOTER_TOP);
 
-  const LEFT_COL_MAX = 100;
-
-  if (logo) doc.addImage(logo, 'PNG', LEFT, FOOTER_TOP + 5, 6.8, 3.6);
-  style(doc, 'bold', 7.5, WHITE);
-  doc.setCharSpace(0.6);
-  doc.text('MACH10 MEDIA CO', LEFT + (logo ? 9.5 : 0), FOOTER_TOP + 8);
-  doc.setCharSpace(0);
-
-  style(doc, 'normal', 6.5, MUTED);
+  const year = new Date().getFullYear();
   const terms =
     'Valid for 30 days from issuance. Production begins upon agreement and mobilization retainer.';
-  doc.text(doc.splitTextToSize(terms, LEFT_COL_MAX), LEFT, FOOTER_TOP + 14);
 
-  style(doc, 'bold', 7.5, WHITE);
-  doc.text('mach10media.et@gmail.com', RIGHT, FOOTER_TOP + 8, { align: 'right' });
+  // 01 — Terms
+  style(doc, 'bold', 7, AMBER);
+  doc.text('01', LEFT, FOOTER_TOP + 7.6);
+  style(doc, 'bold', 7, WHITE);
+  label(doc, 'TERMS', LEFT + 5.8, FOOTER_TOP + 7.6, 0.3);
+
   style(doc, 'normal', 6.5, MUTED);
-  doc.text('mach10media.et  ·  Addis Ababa, Ethiopia', RIGHT, FOOTER_TOP + 14, { align: 'right' });
+  doc.text(doc.splitTextToSize(terms, 92), LEFT, FOOTER_TOP + 13);
+
+  // 02 — Connect
+  const CX = 126;
+  style(doc, 'bold', 7, AMBER);
+  doc.text('02', CX, FOOTER_TOP + 7.6);
+  style(doc, 'bold', 7, WHITE);
+  label(doc, 'CONNECT', CX + 5.8, FOOTER_TOP + 7.6, 0.3);
+
+  style(doc, 'normal', 6, DIM);
+  label(doc, 'EMAIL', CX, FOOTER_TOP + 13.4, 0.22);
+  style(doc, 'normal', 6.5, WHITE);
+  doc.text('mach10media.et@gmail.com', CX + 14, FOOTER_TOP + 13.4);
+
+  style(doc, 'normal', 6, DIM);
+  label(doc, 'WHATSAPP', CX, FOOTER_TOP + 18, 0.22);
+  style(doc, 'normal', 6.5, WHITE);
+  doc.text('+251 920 523 976', CX + 14, FOOTER_TOP + 18);
+
+  // Baseline — ownership + coordinates, exactly like the site footer.
+  style(doc, 'normal', 6, MUTED);
+  doc.setCharSpace(0.18);
+  doc.text(`MACH10 MEDIA CO © ${year} — ALL RIGHTS RESERVED`, LEFT, FOOTER_TOP + 24.5);
+  doc.text(`ADDIS ABABA · ETHIOPIA · 09°02'N 38°46'E`, RIGHT, FOOTER_TOP + 24.5, { align: 'right' });
+  doc.setCharSpace(0);
 }
 
 function buildXSpecs(x: CalculationBreakdown['channels']['x']): string {
@@ -182,41 +228,49 @@ export async function generateQuotePDF(
     .toUpperCase();
 
   // =========================================================================
-  // 1. MASTHEAD  (y 16 - 27)
+  // 1. MASTHEAD — wordmark treatment from the redesigned footer: micro studio
+  //    line, giant lowercase 'mach10' with 'media' as an outlined stroke,
+  //    positioning line. (y 16 - 44.5)
   // =========================================================================
-  const LOGO_W = 11.4;
-  const LOGO_H = 6.0;
-  const mastY = 16;
+  const MAST_LABEL_Y = 20.2;
+  const WORD_BASE = 33.6;
+  const WORD_SIZE = 24;
 
-  if (logo) doc.addImage(logo, 'PNG', LEFT, mastY, LOGO_W, LOGO_H);
+  if (logo) {
+    doc.addImage(logo, 'PNG', LEFT, MAST_LABEL_Y - 2.4, 6.8, 3.6);
+  }
+  style(doc, 'normal', 6.5, MUTED);
+  label(doc, 'MACH10 MEDIA — ADDIS ABABA', LEFT + (logo ? 9.5 : 0), MAST_LABEL_Y, 0.3);
 
-  style(doc, 'bold', 10, WHITE);
-  doc.setCharSpace(0.9);
-  doc.text('MACH10MEDIA', LEFT + (logo ? LOGO_W + 3.5 : 0), mastY + 4.4);
-  doc.setCharSpace(0);
+  // wordmark: 'mach10' light fill + 'media' stroke outline (webkit-stroke echo)
+  style(doc, 'normal', WORD_SIZE, WHITE);
+  const w1 = doc.getTextWidth('mach10');
+  doc.text('mach10', LEFT, WORD_BASE);
+  style(doc, 'bold', WORD_SIZE, WHITE);
+  doc.setDrawColor(WHITE[0], WHITE[1], WHITE[2]);
+  doc.setLineWidth(0.35);
+  doc.text('media', LEFT + w1 + 2.2, WORD_BASE, { renderingMode: 'stroke' });
+  doc.setLineWidth(0.2);
 
+  // right block — what this document is, aligned to the wordmark baseline
   style(doc, 'bold', 7.5, WHITE);
-  doc.text('PRODUCTION ESTIMATE', RIGHT, mastY + 2.4, { align: 'right' });
+  doc.text('MONTHLY PRODUCTION ESTIMATE', RIGHT, WORD_BASE - 5.2, { align: 'right' });
   style(doc, 'normal', 7, MUTED);
-  doc.text(`${refNumber}  ·  ${dateStr}`, RIGHT, mastY + 6.6, { align: 'right' });
+  doc.text(`${refNumber}  ·  ${dateStr}`, RIGHT, WORD_BASE, { align: 'right' });
 
-  hairline(doc, 27);
+  style(doc, 'normal', 7, MUTED);
+  const positioning =
+    'High-contrast media, campaign thinking, and visual systems for brands that want culture-level presence.';
+  doc.text(doc.splitTextToSize(positioning, 150), LEFT, WORD_BASE + 7.6);
 
-  // =========================================================================
-  // 2. TITLE  (y 36 - 51)
-  // =========================================================================
-  style(doc, 'normal', 21, [200, 200, 200]);
-  doc.text('MONTHLY CONTENT', LEFT, 41);
-  style(doc, 'bold', 21, WHITE);
-  doc.text('PRODUCTION BRIEF', LEFT, 49.5);
+  hairline(doc, 45.5);
 
   // =========================================================================
-  // 3. META STRIP  (4 equal columns, y 57 - 73)
+  // 2. META COLUMNS — the footer's numbered columns (amber numeral left,
+  //    label right, hairline top rule): 01 CLIENT / 02 SUITE / 03 SCALE / 04 DIRECTION
   // =========================================================================
-  const stripTop = 57;
-  const stripBottom = 73;
+  const stripTop = 50.5;
   hairline(doc, stripTop);
-  hairline(doc, stripBottom);
 
   const colW = CONTENT_W / 4; // 42.5mm
   const colPad = 3; // keeps value text clear of the next column
@@ -230,41 +284,48 @@ export async function generateQuotePDF(
       : baseSuite;
 
   const meta = [
-    { label: 'CLIENT', value: breakdown.clientName.trim() || 'Valued Partner', accent: false },
-    { label: 'SUITE', value: suite, accent: true },
-    { label: 'SCALE', value: SCALE_LABELS[breakdown.industryScale] ?? 'Standard', accent: false },
-    { label: 'DIRECTION', value: STYLE_LABELS[breakdown.videoStyle] ?? 'Essential', accent: false },
+    { num: '01', label: 'CLIENT', value: breakdown.clientName.trim() || 'Valued Partner', accent: false },
+    { num: '02', label: 'SUITE', value: suite, accent: true },
+    { num: '03', label: 'SCALE', value: SCALE_LABELS[breakdown.industryScale] ?? 'Standard', accent: false },
+    { num: '04', label: 'DIRECTION', value: STYLE_LABELS[breakdown.videoStyle] ?? 'Essential', accent: false },
   ];
 
   meta.forEach((m, i) => {
     const x = LEFT + i * colW;
     const maxW = colW - colPad;
 
+    style(doc, 'bold', 7, AMBER);
+    doc.text(m.num, x, stripTop + 5.4);
     style(doc, 'normal', 6.5, MUTED);
-    label(doc, m.label, x, stripTop + 6.2, 0.3);
+    labelRight(doc, m.label, x + colW - colPad, stripTop + 5.4, 0.22);
 
     style(doc, 'bold', 8.8, m.accent ? AMBER : WHITE);
-    doc.text(fit(doc, m.value, maxW), x, stripTop + 12.6);
+    doc.text(fit(doc, m.value, maxW), x, stripTop + 12.4);
   });
 
-  // =========================================================================
-  // 4. CORE DELIVERABLES  (y 83 - 157)
-  // =========================================================================
-  let y = 83;
+  // bottom rule for the strip
+  hairline(doc, stripTop + 16.5);
 
-  style(doc, 'bold', 7, MUTED);
-  label(doc, 'CORE DELIVERABLES (IG / TIKTOK / FB)', LEFT, y, 0.45);
-  style(doc, 'normal', 7, MUTED);
-  doc.text(`${breakdown.totalPosts} CORE POSTS`, RIGHT, y, { align: 'right' });
+  // =========================================================================
+  // 3. SECTION 01 — CORE DELIVERABLES  (y ~76 - 150)
+  // =========================================================================
+  let y = 78;
+
+  sectionHeader(doc, '01', 'CORE DELIVERABLES (IG / TIKTOK / FB)', `${breakdown.totalPosts} CORE POSTS`, y);
 
   y += 4;
   hairline(doc, y);
+
+  const videoSpecs =
+    breakdown.videoStyleSplit.isLinked && breakdown.videoCount > 0
+      ? `${breakdown.videoStyleSplit.primaryCount} ${breakdown.videoStyleSplit.primaryLabel} + ${breakdown.videoStyleSplit.secondaryCount} ${breakdown.videoStyleSplit.secondaryLabel}  ·  9:16 vertical  ·  Averaged rate`
+      : '9:16 vertical  ·  1080x1920  ·  Up to 60s  ·  Color grade & sound design';
 
   const rows = [
     {
       num: '01',
       title: 'SHORT-FORM VIDEO & REELS (9:16)',
-      specs: '9:16 vertical  ·  1080x1920  ·  Up to 60s  ·  Color grade & sound design',
+      specs: videoSpecs,
       qty: breakdown.videoCount > 0 ? `${breakdown.videoCount} VIDEOS` : '-',
       note: breakdown.videoTierUnlocked ? 'VOLUME RATE' : (null as string | null),
       active: breakdown.videoCount > 0,
@@ -334,7 +395,7 @@ export async function generateQuotePDF(
   });
 
   // =========================================================================
-  // 5. CHANNEL ADD-ONS  (conditional, only when >=1 channel enabled)
+  // 4. SECTION 02 — CHANNEL ADD-ONS  (conditional, only when >=1 channel enabled)
   // =========================================================================
   const channelRows: {
     code: string;
@@ -403,14 +464,12 @@ export async function generateQuotePDF(
   if (channelRows.length > 0) {
     y += 9;
 
-    style(doc, 'bold', 7, MUTED);
-    label(doc, 'DISTRIBUTION CHANNEL ADD-ONS', LEFT, y, 0.45);
-    style(doc, 'normal', 7, MUTED);
-    doc.text(
+    sectionHeader(
+      doc,
+      '02',
+      'DISTRIBUTION CHANNEL ADD-ONS',
       `${channelRows.length} ACTIVE CHANNEL${channelRows.length > 1 ? 'S' : ''}`,
-      RIGHT,
-      y,
-      { align: 'right' }
+      y
     );
 
     y += 4;
@@ -444,11 +503,12 @@ export async function generateQuotePDF(
   }
 
   // =========================================================================
-  // 6. INVESTMENT SUMMARY  (label / value rows, all right-aligned)
+  // 5. SECTION 03 — INVESTMENT SUMMARY, closed by an amber total card that
+  //    echoes the elevated Gold package card on the Rates page.
   // =========================================================================
-  const SUMMARY_BLOCK_H = 44;
+  const SUMMARY_BLOCK_H = 46;
   if (y + SUMMARY_BLOCK_H > FOOTER_TOP - 6) {
-    drawFooter(doc, logo);
+    drawFooter(doc);
     doc.addPage('a4', 'portrait');
     doc.setFillColor(CARBON[0], CARBON[1], CARBON[2]);
     doc.rect(0, 0, PAGE_W, PAGE_H, 'F');
@@ -457,8 +517,7 @@ export async function generateQuotePDF(
     y += 10;
   }
 
-  style(doc, 'bold', 7, MUTED);
-  label(doc, 'INVESTMENT SUMMARY', LEFT, y, 0.45);
+  sectionHeader(doc, '03', 'MONTHLY INVESTMENT', null, y);
 
   const volumeNote =
     breakdown.videoTierUnlocked ||
@@ -487,22 +546,23 @@ export async function generateQuotePDF(
   style(doc, 'normal', 9.8, WHITE);
   doc.text(`${formatETB(breakdown.taxAmount)} ETB`, RIGHT, y, { align: 'right' });
 
-  // Total
+  // Total card — amber block, black type (the Gold-card treatment)
   y += 5;
-  doc.setDrawColor(AMBER[0], AMBER[1], AMBER[2]);
-  doc.setLineWidth(0.4);
-  doc.line(LEFT, y, RIGHT, y);
+  const CARD_H = 13;
+  doc.setFillColor(AMBER[0], AMBER[1], AMBER[2]);
+  doc.roundedRect(LEFT, y, CONTENT_W, CARD_H, 1.6, 1.6, 'F');
 
-  y += 10.5;
-  style(doc, 'bold', 8, AMBER);
-  label(doc, 'TOTAL INC. VAT', LEFT, y, 0.5);
-  style(doc, 'bold', 17, WHITE);
-  doc.text(`${formatETB(breakdown.grandTotal)} ETB`, RIGHT, y, { align: 'right' });
+  style(doc, 'bold', 8, CARBON);
+  label(doc, 'TOTAL INC. VAT', LEFT + 4.5, y + 8.2, 0.5);
+  style(doc, 'bold', 17, CARBON);
+  doc.text(`${formatETB(breakdown.grandTotal)} ETB`, RIGHT - 4.5, y + 9.2, { align: 'right' });
+
+  y += CARD_H;
 
   // =========================================================================
-  // 7. FOOTER
+  // 6. FOOTER
   // =========================================================================
-  drawFooter(doc, logo);
+  drawFooter(doc);
 
   if (options.save !== false) {
     const cleanClientName = (breakdown.clientName || 'Client').replace(/[^a-zA-Z0-9]/g, '_');

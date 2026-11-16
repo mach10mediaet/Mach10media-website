@@ -1,7 +1,9 @@
 import type {
+  BaseVideoStyleKey,
   ChannelOption,
   ChannelSelection,
   IndustryOption,
+  LinkedVideoStyleKey,
   PricingConfig,
   VideoStyleOption,
 } from '../types';
@@ -151,6 +153,35 @@ export const VIDEO_STYLE_OPTIONS: VideoStyleOption[] = [
     iconName: 'Film',
   },
 ];
+
+export const BASE_VIDEO_STYLE_SHORT_LABELS: Record<BaseVideoStyleKey, string> = {
+  talkingHead: 'Talking Head',
+  lifestyle: 'Lifestyle & B-Roll',
+  commercial: 'Commercial Set',
+};
+
+export const LINKED_VIDEO_STYLE_PAIRS: Record<
+  LinkedVideoStyleKey,
+  {
+    primaryKey: BaseVideoStyleKey;
+    secondaryKey: BaseVideoStyleKey;
+    title: string;
+    badge: string;
+  }
+> = {
+  talkingHead_lifestyle: {
+    primaryKey: 'talkingHead',
+    secondaryKey: 'lifestyle',
+    title: 'Talking Head + Lifestyle',
+    badge: 'Essential + Dynamic',
+  },
+  lifestyle_commercial: {
+    primaryKey: 'lifestyle',
+    secondaryKey: 'commercial',
+    title: 'Lifestyle + Commercial',
+    badge: 'Dynamic + Cinematic',
+  },
+};
 
 export const PRESET_DEFINITIONS = {
   bronze: {

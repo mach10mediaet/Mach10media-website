@@ -3,7 +3,7 @@ import type { PricingConfig } from './types';
 import { DEFAULT_PRICING_CONFIG } from './constants/defaults';
 import { formatETB } from './utils/pricing';
 import { buildClientShareLink, savePricingConfigToCloud, usePricingConfig } from './utils/configStore';
-import { Check, RotateCcw, ArrowUpRight } from 'lucide-react';
+import { Check, Link2, RotateCcw, ArrowUpRight } from 'lucide-react';
 
 interface RatesAdminProps {
   onNotice?: (message: string) => void;
@@ -456,6 +456,32 @@ export default function RatesAdmin({ onNotice }: RatesAdminProps) {
                     />
                     <span className="font-mono text-xs text-[#F9A136]">×</span>
                   </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {[
+                {
+                  label: 'Talking Head + Lifestyle (Averaged)',
+                  value: (form.videoStyleMultipliers.talkingHead + form.videoStyleMultipliers.lifestyle) / 2,
+                },
+                {
+                  label: 'Lifestyle + Commercial (Averaged)',
+                  value: (form.videoStyleMultipliers.lifestyle + form.videoStyleMultipliers.commercial) / 2,
+                },
+              ].map((linked) => (
+                <div
+                  key={linked.label}
+                  className="flex items-center justify-between rounded-xl border border-white/6 bg-[#060606]/70 px-4 py-3"
+                >
+                  <span className="flex items-center gap-2 font-mono text-[10px] tracking-[0.14em] text-[#8c8c8c] uppercase">
+                    <Link2 className="h-3 w-3 text-[#F9A136]" aria-hidden="true" />
+                    <span>{linked.label}</span>
+                  </span>
+                  <span className="font-mono text-xs font-medium text-[#F9A136] tabular-nums">
+                    {Number(linked.value.toFixed(4))}×
+                  </span>
                 </div>
               ))}
             </div>

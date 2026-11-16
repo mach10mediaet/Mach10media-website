@@ -1,6 +1,20 @@
 export type IndustryScaleKey = 'small' | 'medium' | 'corporate' | 'enterprise';
 
-export type VideoStyleKey = 'talkingHead' | 'lifestyle' | 'commercial';
+export type BaseVideoStyleKey = 'talkingHead' | 'lifestyle' | 'commercial';
+
+export type LinkedVideoStyleKey = 'talkingHead_lifestyle' | 'lifestyle_commercial';
+
+export type VideoStyleKey = BaseVideoStyleKey | LinkedVideoStyleKey;
+
+export interface VideoStyleSplit {
+  isLinked: boolean;
+  primaryKey: BaseVideoStyleKey;
+  secondaryKey?: BaseVideoStyleKey;
+  primaryLabel: string;
+  secondaryLabel?: string;
+  primaryCount: number;
+  secondaryCount: number;
+}
 
 export type PresetKey = 'bronze' | 'silver' | 'gold' | 'custom';
 
@@ -60,7 +74,7 @@ export interface IndustryOption {
 }
 
 export interface VideoStyleOption {
-  key: VideoStyleKey;
+  key: BaseVideoStyleKey;
   title: string;
   subtitle: string;
   description: string;
@@ -76,7 +90,7 @@ export interface PricingConfig {
   engagementFee: number;
   engagementThreshold: number;
   industryMultipliers: Record<IndustryScaleKey, number>;
-  videoStyleMultipliers: Record<VideoStyleKey, number>;
+  videoStyleMultipliers: Record<BaseVideoStyleKey, number>;
   channels: ChannelRates;
   taxRate: number; // e.g. 0.15
 }
@@ -110,6 +124,7 @@ export interface CalculationBreakdown {
   clientName: string;
   industryScale: IndustryScaleKey;
   videoStyle: VideoStyleKey;
+  videoStyleSplit: VideoStyleSplit;
   videoTierUnlocked: boolean;
   visualTierUnlocked: boolean;
   storyTierUnlocked: boolean;

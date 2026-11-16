@@ -151,6 +151,34 @@
   to { transform: scaleX(1); }
 }
 
+/* Rate estimator — brand-name invitation: amber sheen sweeping through the
+   text plus a blinking edit caret (paint-only properties: no layout cost). */
+@keyframes text-sheen {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+@keyframes caret-blink {
+  0%, 46% { opacity: 1; }
+  54%, 100% { opacity: 0; }
+}
+.brand-invite-text {
+  background: linear-gradient(90deg, rgba(115, 115, 115, 0.9) 30%, #F9A136 50%, rgba(115, 115, 115, 0.9) 70%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: text-sheen 2.8s linear infinite;
+}
+.brand-invite-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 6px;
+  transform: translateY(0.18em);
+  background: #F9A136;
+  animation: caret-blink 1.15s steps(1, end) infinite;
+}
+
 /* Prevent typography overlaps on short viewports (tablet landscape, small laptops & mobile) */
 #hero-section {
   padding-top: 150px !important; /* Always secure space for the fixed header */

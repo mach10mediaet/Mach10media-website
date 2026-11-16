@@ -238,6 +238,7 @@ export default function CalculatorView() {
                 storyCount={deliverables.storyCount}
                 engagementReport={deliverables.engagementReport}
                 onUpdateDeliverable={handleUpdateDeliverable}
+                videoStyleSplit={breakdown.videoStyleSplit}
                 videoTierUnlocked={breakdown.videoTierUnlocked}
                 visualTierUnlocked={breakdown.visualTierUnlocked}
                 storyTierUnlocked={breakdown.storyTierUnlocked}

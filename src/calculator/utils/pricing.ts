@@ -1,11 +1,63 @@
-import { DEFAULT_CHANNELS, DEFAULT_PRICING_CONFIG } from '../constants/defaults';
+import {
+  BASE_VIDEO_STYLE_SHORT_LABELS,
+  DEFAULT_CHANNELS,
+  DEFAULT_PRICING_CONFIG,
+  LINKED_VIDEO_STYLE_PAIRS,
+} from '../constants/defaults';
 import type {
+  BaseVideoStyleKey,
   CalculationBreakdown,
   ChannelSelection,
   DeliverablesState,
+  LinkedVideoStyleKey,
   PricingConfig,
   TierRates,
+  VideoStyleKey,
+  VideoStyleSplit,
 } from '../types';
+
+export function isLinkedVideoStyle(style: VideoStyleKey): style is LinkedVideoStyleKey {
+  return style === 'talkingHead_lifestyle' || style === 'lifestyle_commercial';
+}
+
+/** Resolves the effective multiplier: averaged across the pair when two styles are linked. */
+export function getVideoStyleMultiplier(
+  style: VideoStyleKey,
+  multipliers: Record<BaseVideoStyleKey, number>
+): number {
+  const defaults = DEFAULT_PRICING_CONFIG.videoStyleMultipliers;
+  if (isLinkedVideoStyle(style)) {
+    const { primaryKey, secondaryKey } = LINKED_VIDEO_STYLE_PAIRS[style];
+    const first = multipliers[primaryKey] ?? defaults[primaryKey];
+    const second = multipliers[secondaryKey] ?? defaults[secondaryKey];
+    return (first + second) / 2;
+  }
+  return multipliers[style] ?? defaults[style] ?? 1.0;
+}
+
+/** Splits the chosen video count evenly across linked styles (extra reel on primary if odd). */
+export function getVideoStyleSplit(style: VideoStyleKey, videoCount: number): VideoStyleSplit {
+  const count = Math.max(0, Math.floor(videoCount));
+  if (isLinkedVideoStyle(style)) {
+    const { primaryKey, secondaryKey } = LINKED_VIDEO_STYLE_PAIRS[style];
+    return {
+      isLinked: true,
+      primaryKey,
+      secondaryKey,
+      primaryLabel: BASE_VIDEO_STYLE_SHORT_LABELS[primaryKey],
+      secondaryLabel: BASE_VIDEO_STYLE_SHORT_LABELS[secondaryKey],
+      primaryCount: Math.ceil(count / 2),
+      secondaryCount: Math.floor(count / 2),
+    };
+  }
+  return {
+    isLinked: false,
+    primaryKey: style,
+    primaryLabel: BASE_VIDEO_STYLE_SHORT_LABELS[style],
+    primaryCount: count,
+    secondaryCount: 0,
+  };
+}
 
 export function getVideoTierRate(count: number, tiers: TierRates): number {
   if (count <= 0) return 0;
@@ -73,7 +125,8 @@ export function calculateScope(
   const storyTierRate = getStoryTierRate(storyCount, config);
 
   // Style and Scale Multipliers
-  const videoStyleMultiplier = config.videoStyleMultipliers[state.videoStyle] ?? 1.0;
+  const videoStyleMultiplier = getVideoStyleMultiplier(state.videoStyle, config.videoStyleMultipliers);
+  const videoStyleSplit = getVideoStyleSplit(state.videoStyle, videoCount);
   const industryScaleMultiplier = config.industryMultipliers[state.industryScale] ?? 1.0;
 
   // Core Subtotals (Silent Math)
@@ -152,6 +205,7 @@ export function calculateScope(
     clientName: state.clientName.trim(),
     industryScale: state.industryScale,
     videoStyle: state.videoStyle,
+    videoStyleSplit,
     videoTierUnlocked: videoCount >= 4,
     visualTierUnlocked: combinedVisualCount >= 4,
     storyTierUnlocked: storyCount >= 4,
