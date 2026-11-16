@@ -1,11 +1,25 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import {
+  browserPopupRedirectResolver,
+  getAuth,
+  GoogleAuthProvider,
+  initializeAuth,
+  inMemoryPersistence,
+  signInWithPopup,
+} from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import firebaseConfig from '../firebase-applet-config.json';
 
 // Initialize the Firebase instances
 const app = initializeApp(firebaseConfig);
+// Secondary auth instance with in-memory persistence so connecting Google Drive
+// never overwrites or signs out the primary admin/team Firebase session.
+const driveApp = initializeApp(firebaseConfig, 'drive-connector');
+const driveAuth = initializeAuth(driveApp, {
+  persistence: inMemoryPersistence,
+  popupRedirectResolver: browserPopupRedirectResolver,
+});
 
 // App Check only activates when VITE_APP_CHECK_SITE_KEY is set and the matching
 // reCAPTCHA v3 key is registered under App Check in the Firebase console. Until
@@ -27,8 +41,9 @@ const dbId = (firebaseConfig as any).firestoreDatabaseId;
 export const db = dbId ? getFirestore(app, dbId) : getFirestore(app);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-// Cache the access token in memory
+// Cache only Drive-scoped OAuth access tokens in memory.
 let cachedAccessToken: string | null = null;
 
 export async function getAccessToken(): Promise<string | null> {
@@ -39,36 +54,59 @@ export function setAccessToken(token: string | null) {
   cachedAccessToken = token;
 }
 
+export function formatGoogleAuthError(error: unknown): Error {
+  const code = (error as { code?: string } | null)?.code;
+  switch (code) {
+    case 'auth/popup-blocked':
+      return new Error('Sign-in pop-up was blocked by your browser. Please allow pop-ups for this site and try again.');
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return new Error('Google sign-in was cancelled before completing.');
+    case 'auth/unauthorized-domain':
+      return new Error(`This domain (${window.location.hostname}) is not authorized in Firebase Authentication.`);
+    case 'auth/operation-not-allowed':
+      return new Error('Google Sign-In is not enabled for this Firebase project.');
+    case 'auth/network-request-failed':
+      return new Error('Network error during Google Sign-In. Check your connection and try again.');
+    case 'auth/account-exists-with-different-credential':
+      return new Error('An account already exists with a different sign-in method for this email.');
+    default:
+      return error instanceof Error ? error : new Error('Google sign-in failed.');
+  }
+}
+
 // Standard login helper that prefers popups as per preview iframe constraints.
-// Deliberately unscoped: the base session must not carry Drive access.
+// Deliberately unscoped: the base session must not carry Drive access or cache
+// an unscoped token as a Drive token.
 export async function signInWithGoogle() {
   try {
     const result = await signInWithPopup(auth, googleProvider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    if (credential?.accessToken) {
-      cachedAccessToken = credential.accessToken;
-    } else {
-      console.warn('No access token returned in Google Auth credential');
-    }
-    return { user: result.user, accessToken: cachedAccessToken };
+    return { user: result.user };
   } catch (error) {
     console.error('Google Sign In Error:', error);
-    throw error;
+    throw formatGoogleAuthError(error);
   }
 }
 
 // Drive access is requested only when the admin explicitly connects Drive
-// (Media Lab), so a routine studio sign-in never holds Drive-scoped tokens.
+// (Media Lab), using the isolated driveAuth instance so a different Drive
+// account never replaces the active studio auth session.
 export async function signInWithDriveScope() {
-  const driveProvider = new GoogleAuthProvider();
-  driveProvider.addScope('https://www.googleapis.com/auth/drive');
-  const result = await signInWithPopup(auth, driveProvider);
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  const accessToken = credential?.accessToken ?? null;
-  if (accessToken) {
-    cachedAccessToken = accessToken;
+  try {
+    const driveProvider = new GoogleAuthProvider();
+    driveProvider.addScope('https://www.googleapis.com/auth/drive');
+    driveProvider.setCustomParameters({ prompt: 'select_account' });
+    const result = await signInWithPopup(driveAuth, driveProvider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    const accessToken = credential?.accessToken ?? null;
+    if (accessToken) {
+      cachedAccessToken = accessToken;
+    }
+    return { user: result.user, accessToken };
+  } catch (error) {
+    console.error('Google Drive Auth Error:', error);
+    throw formatGoogleAuthError(error);
   }
-  return { user: result.user, accessToken };
 }
 
 export enum OperationType {

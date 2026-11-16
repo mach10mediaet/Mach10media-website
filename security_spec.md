@@ -5,7 +5,7 @@ This document outlines the strict zero-trust data invariants, rogue payloads, an
 ## 1. Data Invariants
 
 1. **Read-Only Public Gallery**: Portfolio projects must be universally readable (`allow get, list: if true;`) so that site visitors can dynamically view exhibits without needing authentication.
-2. **Restricted Admin Writes**: Creating, updating, or deleting exhibits is strictly restricted to the verified admin allowlist (`besofekad@gmail.com`, `habte919@gmail.com`) with a verified Google account (`request.auth.token.email_verified == true`).
+2. **Restricted Admin Writes**: Creating, updating, or deleting exhibits is strictly restricted to the verified admin allowlist (`besofekad@gmail.com`, `habte919@gmail.com`, `dmekonnen97@gmail.com`) with a verified Google account (`request.auth.token.email_verified == true`).
 3. **Identifier Sanity**: All document identifiers must meet standard constraints (alphanumeric, hyphens) and never exceed 128 characters to prevent pollution.
 4. **Data Size Integrity**: Text descriptions, titles, and image URLs are strictly bounded to prevent Denial of Wallet payload exhaustion.
 5. **No Orphaned Schema Keys**: Document keys on creation must be exactly equal to the required project schematic to prevent shadow keys.

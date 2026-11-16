@@ -5,17 +5,24 @@ import { motion } from 'motion/react';
 interface AdminLockGateProps {
   onAuthenticate: () => Promise<void>;
   onClose: () => void;
+  isCheckingSession?: boolean;
+  externalError?: string | null;
 }
 
-export default function AdminLockGate({ onAuthenticate, onClose }: AdminLockGateProps) {
+export default function AdminLockGate({
+  onAuthenticate,
+  onClose,
+  isCheckingSession = false,
+  externalError = null,
+}: AdminLockGateProps) {
   const [errorStatus, setErrorStatus] = useState<string | null>(null);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
 
   const handleAuthenticate = async () => {
     try {
+      setErrorStatus(null);
       setIsAuthenticating(true);
       await onAuthenticate();
-      setErrorStatus(null);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Authentication failed.';
       setErrorStatus(message);
@@ -23,6 +30,9 @@ export default function AdminLockGate({ onAuthenticate, onClose }: AdminLockGate
       setIsAuthenticating(false);
     }
   };
+
+  const displayedError = errorStatus || externalError;
+  const isBusy = isAuthenticating || isCheckingSession;
 
   return (
     <div className="relative min-h-screen flex flex-col items-center justify-center bg-[#050505] text-[#f2f2f2] px-6 py-12 z-50 overflow-hidden">
@@ -62,24 +72,30 @@ export default function AdminLockGate({ onAuthenticate, onClose }: AdminLockGate
               </div>
             </div>
 
-            {errorStatus && (
+            {displayedError && (
               <motion.div 
                 initial={{ opacity: 0, y: -4 }}
                 animate={{ opacity: 1, y: 0 }}
                 className="flex items-center gap-2 border border-red-500/15 bg-red-950/20 px-3.5 py-2.5 rounded text-left font-mono text-[10px] text-red-400"
               >
                 <ShieldAlert className="h-3 w-3 shrink-0" />
-                <span>{errorStatus}</span>
+                <span>{displayedError}</span>
               </motion.div>
             )}
 
             <button
               type="button"
               onClick={handleAuthenticate}
-              disabled={isAuthenticating}
-              className="w-full select-none flex items-center justify-center gap-2 bg-[#f2f2f2] text-black font-mono text-[10px] uppercase tracking-wider py-3 font-semibold hover:bg-neutral-200 transition-colors cursor-pointer"
+              disabled={isBusy}
+              className="w-full select-none flex items-center justify-center gap-2 bg-[#f2f2f2] text-black font-mono text-[10px] uppercase tracking-wider py-3 font-semibold hover:bg-neutral-200 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              <span>{isAuthenticating ? 'Connecting...' : 'Sign In With Google'}</span>
+              <span>
+                {isCheckingSession
+                  ? 'Checking Session...'
+                  : isAuthenticating
+                    ? 'Connecting...'
+                    : 'Sign In With Google'}
+              </span>
               <ArrowRight className="h-3 w-3" />
             </button>
           </div>

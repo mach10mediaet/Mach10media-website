@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import Header from './components/Header';
 import CustomCursor from './components/CustomCursor';
 import NoiseOverlay from './components/NoiseOverlay';
@@ -9,7 +9,7 @@ const WorkView = lazy(() => import('./components/WorkView'));
 const ServicesView = lazy(() => import('./components/ServicesView'));
 const ProjectTemplateView = lazy(() => import('./components/ProjectTemplateView'));
 
-const ADMIN_EMAILS = new Set(['besofekad@gmail.com', 'habte919@gmail.com']);
+const ADMIN_EMAILS = new Set(['besofekad@gmail.com', 'habte919@gmail.com', 'dmekonnen97@gmail.com']);
 const AboutView = lazy(() => import('./components/AboutView'));
 const ContactView = lazy(() => import('./components/ContactView'));
 const AdminDashboardView = lazy(() => import('./components/AdminDashboardView'));
@@ -23,7 +23,7 @@ import { ShieldAlert, ArrowUpRight } from 'lucide-react';
 
 import { collection, doc, getDoc, onSnapshot, query, orderBy } from 'firebase/firestore';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
-import { auth, db, signInWithGoogle } from './firebase';
+import { auth, db, setAccessToken, signInWithGoogle } from './firebase';
 import { useSiteSetting } from './hooks/useSiteSetting';
 
 // ── Path-based routing (SPA) ──
@@ -124,11 +124,18 @@ function parseLocation(pathname: string): { view: ActiveView; alias: string | nu
   }
 }
 
-// Admins are the hardcoded allowlist; employees must have an active team_members
-// doc keyed by their lowercased email. Admin allowlist always wins for admins.
-async function resolveMemberProfile(user: User): Promise<MemberProfile | null> {
-  const email = user.email?.toLowerCase() || '';
-  if (!email) return null;
+type MemberResolutionResult =
+  | { status: 'authorized'; profile: MemberProfile }
+  | { status: 'unverified' }
+  | { status: 'unauthorized' };
+
+// Admins are the hardcoded allowlist; employees and promoted team admins must have
+// a verified email and an active team_members doc keyed by their lowercased email.
+// Admin allowlist always wins for allowlisted admins.
+async function resolveMemberProfile(user: User): Promise<MemberResolutionResult> {
+  const email = user.email?.trim().toLowerCase() || '';
+  if (!email) return { status: 'unauthorized' };
+  if (!user.emailVerified) return { status: 'unverified' };
 
   let fullName = email.split('@')[0];
   let role: MemberRole | null = ADMIN_EMAILS.has(email) ? 'admin' : null;
@@ -144,9 +151,14 @@ async function resolveMemberProfile(user: User): Promise<MemberProfile | null> {
     }
   } catch (error) {
     console.error('Failed to resolve team membership:', error);
+    if (!role) {
+      throw error;
+    }
   }
 
-  return role ? { email, fullName, role } : null;
+  return role
+    ? { status: 'authorized', profile: { email, fullName, role } }
+    : { status: 'unauthorized' };
 }
 
 export default function App() {
@@ -222,6 +234,9 @@ export default function App() {
 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [memberProfile, setMemberProfile] = useState<MemberProfile | null>(null);
+  const [authChecking, setAuthChecking] = useState<boolean>(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const isAuthenticatingRef = useRef(false);
   const [contactPracticePreset, setContactPracticePreset] = useState<string | undefined>(undefined);
 
   // Services package CTAs pre-select the matching practice on the inquiry form.
@@ -267,8 +282,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      setFirebaseUser(user);
+    let active = true;
+    let sequence = 0;
+
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      const eventId = ++sequence;
+
+      // Explicit sign-in via AdminLockGate resolves the profile synchronously after popup
+      // completion; skip concurrent listener checks to prevent duplicate reads and races.
+      if (isAuthenticatingRef.current) {
+        return;
+      }
+
       pushDiagnosticEvent({
         source: 'auth',
         level: 'info',
@@ -276,52 +301,112 @@ export default function App() {
       });
 
       if (!user) {
+        if (!active || eventId !== sequence) return;
+        setFirebaseUser(null);
         setMemberProfile(null);
+        setAuthChecking(false);
         return;
       }
 
-      resolveMemberProfile(user)
-        .then((profile) => {
-          setMemberProfile(profile);
-          if (!profile && user.email) {
-            pushDiagnosticEvent({
-              source: 'auth',
-              level: 'warning',
-              message: `Signed-in account ${user.email} has no active studio membership.`
-            });
-          }
-        })
-        .catch(() => setMemberProfile(null));
+      setAuthChecking(true);
+      try {
+        const resolution = await resolveMemberProfile(user);
+        if (!active || eventId !== sequence || isAuthenticatingRef.current) return;
+
+        if (resolution.status === 'authorized') {
+          setFirebaseUser(user);
+          setMemberProfile(resolution.profile);
+          setAuthError(null);
+        } else {
+          const message = resolution.status === 'unverified'
+            ? 'Your Google account email must be verified to access the studio.'
+            : `Signed-in account ${user.email || ''} is not registered for studio access.`;
+          pushDiagnosticEvent({
+            source: 'auth',
+            level: 'warning',
+            message
+          });
+          setFirebaseUser(null);
+          setMemberProfile(null);
+          setAuthError(message);
+          await signOut(auth).catch(() => {});
+        }
+      } catch (error) {
+        if (!active || eventId !== sequence) return;
+        const detail = error instanceof Error ? error.message : 'Failed to verify studio membership.';
+        pushDiagnosticEvent({
+          source: 'auth',
+          level: 'error',
+          message: `Studio membership lookup failed: ${detail}`
+        });
+        setFirebaseUser(null);
+        setMemberProfile(null);
+        setAuthError('Could not verify studio membership with Firestore. Check your connection and try again.');
+      } finally {
+        if (active && eventId === sequence) {
+          setAuthChecking(false);
+        }
+      }
     });
-    return () => unsubscribe();
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   const handleAuthenticateAdmin = async () => {
-    const result = await signInWithGoogle();
-    const user = result.user;
-    const email = user?.email?.toLowerCase();
+    isAuthenticatingRef.current = true;
+    setAuthError(null);
+    try {
+      const result = await signInWithGoogle();
+      const user = result.user;
+      const email = user?.email?.trim().toLowerCase();
 
-    if (!user || !email) {
-      await signOut(auth);
-      throw new Error('Google sign-in did not return an email address.');
+      if (!user || !email) {
+        await signOut(auth).catch(() => {});
+        setFirebaseUser(null);
+        setMemberProfile(null);
+        throw new Error('Google sign-in did not return an email address.');
+      }
+
+      const resolution = await resolveMemberProfile(user);
+      if (resolution.status === 'unverified') {
+        await signOut(auth).catch(() => {});
+        setFirebaseUser(null);
+        setMemberProfile(null);
+        throw new Error('Your Google account email must be verified to access the studio.');
+      }
+
+      if (resolution.status === 'unauthorized') {
+        await signOut(auth).catch(() => {});
+        setFirebaseUser(null);
+        setMemberProfile(null);
+        pushDiagnosticEvent({
+          source: 'auth',
+          level: 'warning',
+          message: `Unauthorized sign-in attempt from ${user.email || 'unknown account'}.`
+        });
+        throw new Error('This Google account is not registered for studio access.');
+      }
+
+      // Resolved eagerly so the dashboard mounts without waiting for the auth listener.
+      setFirebaseUser(user);
+      setMemberProfile(resolution.profile);
+      setAuthError(null);
+    } catch (error) {
+      const err = error instanceof Error ? error : new Error('Authentication failed.');
+      setAuthError(err.message);
+      throw err;
+    } finally {
+      isAuthenticatingRef.current = false;
+      setAuthChecking(false);
     }
-
-    const profile = await resolveMemberProfile(user);
-    if (!profile) {
-      await signOut(auth);
-      pushDiagnosticEvent({
-        source: 'auth',
-        level: 'warning',
-        message: `Unauthorized sign-in attempt from ${user.email || 'unknown account'}.`
-      });
-      throw new Error('This Google account is not registered for studio access.');
-    }
-
-    // Resolved eagerly so the dashboard mounts without waiting for the auth listener.
-    setMemberProfile(profile);
   };
 
   const handleLogOut = () => {
+    setAccessToken(null);
+    setAuthError(null);
     signOut(auth).catch((error) => {
       console.error('Failed to sign out admin:', error);
       pushDiagnosticEvent({
@@ -330,6 +415,7 @@ export default function App() {
         message: error.message || 'Failed to sign out admin.'
       });
     });
+    setFirebaseUser(null);
     setMemberProfile(null);
     setActiveView('home');
     window.history.pushState({}, '', '/');
@@ -421,7 +507,7 @@ export default function App() {
   useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash;
-      const cleanSlug = hash.replace(/^#\//, '');
+      const cleanSlug = hash.replace(/^#\//, '').replace(/\/+$/, '');
       if (cleanSlug && cleanSlug === adminSlug) {
         setActiveView('admin');
         window.scrollTo({ top: 0, behavior: 'instant' });
@@ -547,11 +633,14 @@ export default function App() {
           />
         );
       case 'admin':
+      case 'upload': {
         if (!firebaseUser || !memberProfile) {
           return (
             <AdminLockGate
               onAuthenticate={handleAuthenticateAdmin}
-              onClose={() => setActiveView('home')}
+              onClose={() => navigate('home')}
+              isCheckingSession={authChecking}
+              externalError={authError}
             />
           );
         }
@@ -559,7 +648,7 @@ export default function App() {
           <AdminDashboardView
             projects={projects}
             setProjects={setProjects}
-            activeView="admin"
+            activeView={activeView}
             onNavigate={setActiveView}
             adminSlug={adminSlug}
             setAdminSlug={setAdminSlug}
@@ -569,29 +658,7 @@ export default function App() {
             memberProfile={memberProfile}
           />
         );
-      case 'upload':
-        if (!firebaseUser || !memberProfile) {
-          return (
-            <AdminLockGate
-              onAuthenticate={handleAuthenticateAdmin}
-              onClose={() => setActiveView('home')}
-            />
-          );
-        }
-        return (
-          <AdminDashboardView
-            projects={projects}
-            setProjects={setProjects}
-            activeView="upload"
-            onNavigate={setActiveView}
-            adminSlug={adminSlug}
-            setAdminSlug={setAdminSlug}
-            onLogOut={handleLogOut}
-            diagnosticEvents={diagnosticEvents}
-            projectsError={projectsError}
-            memberProfile={memberProfile}
-          />
-        );
+      }
       default:
         return <HomeView projects={publicProjects} onNavigateToProject={handleNavigateToProject} onNavigate={navigate} />;
     }

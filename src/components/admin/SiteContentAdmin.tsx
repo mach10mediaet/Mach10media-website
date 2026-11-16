@@ -63,12 +63,12 @@ export default function SiteContentAdmin({ onNotice }: SiteContentAdminProps) {
       setClientLogos(loaded);
     });
     const unsubSettings = onSnapshot(doc(db, 'site_settings', 'booking_url'), (snap) => {
-      const value = typeof snap.data?.().value === 'string' ? String(snap.data().value) : '';
+      const value = typeof snap.data()?.value === 'string' ? String(snap.data()?.value) : '';
       setBookingUrl(value);
       setBookingUrlDraft((draft) => (settingsLoaded ? draft : value));
     });
     const unsubInstagram = onSnapshot(doc(db, 'site_settings', 'instagram_embed_url'), (snap) => {
-      const value = typeof snap.data?.().value === 'string' ? String(snap.data().value) : '';
+      const value = typeof snap.data()?.value === 'string' ? String(snap.data()?.value) : '';
       setInstagramEmbedUrl(value);
       setInstagramDraft((draft) => (settingsLoaded ? draft : value));
       setSettingsLoaded(true);

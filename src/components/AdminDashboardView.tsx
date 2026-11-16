@@ -163,6 +163,7 @@ export default function AdminDashboardView({
   const [workTypes, setWorkTypes] = useState<WorkCategory[]>([]);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [pendingOthersCount, setPendingOthersCount] = useState(0);
+  const [worklogSyncError, setWorklogSyncError] = useState<string | null>(null);
 
   React.useEffect(() => {
     const toCategories = (snapshot: { forEach: (cb: (docSnap: { id: string; data: () => Record<string, unknown> }) => void) => void }): WorkCategory[] => {
@@ -179,23 +180,42 @@ export default function AdminDashboardView({
       return out;
     };
 
-    const unsubClients = onSnapshot(collection(db, 'clients'), (snap) => setClients(toCategories(snap)));
-    const unsubTypes = onSnapshot(collection(db, 'work_types'), (snap) => setWorkTypes(toCategories(snap)));
+    const handleListenerError = (label: string) => (err: Error) => {
+      console.error(`Failed to sync ${label}:`, err);
+      setWorklogSyncError(`Studio sync error (${label}): ${err.message}`);
+    };
 
-    const unsubMembers = onSnapshot(collection(db, 'team_members'), (snapshot) => {
-      const out: TeamMember[] = [];
-      snapshot.forEach((docSnap) => {
-        const data = docSnap.data();
-        out.push({
-          id: docSnap.id,
-          fullName: typeof data.fullName === 'string' && data.fullName ? data.fullName : docSnap.id,
-          role: data.role === 'admin' ? 'admin' : 'employee',
-          isActive: Boolean(data.isActive),
-          createdAt: data.createdAt
+    setWorklogSyncError(null);
+
+    const unsubClients = onSnapshot(
+      collection(db, 'clients'),
+      (snap) => setClients(toCategories(snap)),
+      handleListenerError('clients')
+    );
+    const unsubTypes = onSnapshot(
+      collection(db, 'work_types'),
+      (snap) => setWorkTypes(toCategories(snap)),
+      handleListenerError('work_types')
+    );
+
+    const unsubMembers = onSnapshot(
+      collection(db, 'team_members'),
+      (snapshot) => {
+        const out: TeamMember[] = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data();
+          out.push({
+            id: docSnap.id,
+            fullName: typeof data.fullName === 'string' && data.fullName ? data.fullName : docSnap.id,
+            role: data.role === 'admin' ? 'admin' : 'employee',
+            isActive: Boolean(data.isActive),
+            createdAt: data.createdAt
+          });
         });
-      });
-      setTeamMembers(out);
-    });
+        setTeamMembers(out);
+      },
+      handleListenerError('team_members')
+    );
 
     const unsubPending = onSnapshot(
       query(collection(db, 'time_entries'), where('approvalStatus', '==', 'pending')),
@@ -205,7 +225,8 @@ export default function AdminDashboardView({
           if (docSnap.data().userId !== memberProfile.email) count += 1;
         });
         setPendingOthersCount(count);
-      }
+      },
+      handleListenerError('approvals')
     );
 
     return () => {
@@ -267,6 +288,13 @@ export default function AdminDashboardView({
   }, []);
 
   useEffect(() => {
+    if (!isWorklogAdmin) {
+      setInquiries([]);
+      setInquiriesLoading(false);
+      setInquiriesError(null);
+      return;
+    }
+
     const inquiriesQuery = query(collection(db, 'inquiries'), orderBy('createdAt', 'desc'));
     const unsubscribe = onSnapshot(
       inquiriesQuery,
@@ -324,18 +352,19 @@ export default function AdminDashboardView({
     );
 
     return () => unsubscribe();
-  }, []);
+  }, [isWorklogAdmin]);
 
   const handleConnectFirebase = async () => {
     try {
       await signInWithGoogle();
     } catch (e) {
-      alert('Authentication trigger failed. Check console trace.');
+      alert(e instanceof Error ? e.message : 'Authentication trigger failed. Check console trace.');
     }
   };
 
   const handleDisconnectFirebase = async () => {
     try {
+      setAccessToken(null);
       await signOut(auth);
     } catch (e) {
       console.error(e);
@@ -363,6 +392,9 @@ export default function AdminDashboardView({
           videoUrl: proj.videoUrl || '',
           fullVideoUrl: proj.fullVideoUrl || '',
           year: proj.year,
+          publishState: proj.publishState || 'published',
+          featured: Boolean(proj.featured),
+          archived: Boolean(proj.archived),
           stats: proj.stats,
           credits: proj.credits,
           gallery: proj.gallery,
@@ -374,9 +406,7 @@ export default function AdminDashboardView({
       alert('Database seed finished successfully!');
     } catch (err) {
       console.error(err);
-      // We will handle via the error helper
       handleFirestoreError(err, OperationType.WRITE, 'projects/seed');
-      alert('Friction detected: permission denied. Confirm you connected using the correct admin account: Besofekad@gmail.com');
     } finally {
       setSeeding(false);
     }
@@ -889,7 +919,6 @@ export default function AdminDashboardView({
     } catch (err: any) {
       console.error(err);
       handleFirestoreError(err, editingProject ? OperationType.UPDATE : OperationType.CREATE, `projects/${projectId}`);
-      alert('Security Friction: Permission Denied. In order to edit/update public exhibits in the database, make sure you are signed in as Besofekad@gmail.com in the "Access & Security" settings tab.');
     } finally {
       setSavingLoading(false);
     }
@@ -1261,6 +1290,11 @@ export default function AdminDashboardView({
 
         {/* MAIN MODULE CONTENT AREA */}
         <main className="lg:col-span-3">
+          {worklogSyncError && (
+            <div className="mb-6 rounded border border-red-500/20 bg-red-950/20 px-4 py-3 font-mono text-[10px] text-red-300">
+              {worklogSyncError}
+            </div>
+          )}
           {saveConfirmation && (
             <div className="mb-6 rounded border border-emerald-500/20 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">
               {saveConfirmation}
@@ -2100,6 +2134,8 @@ export default function AdminDashboardView({
                           onClick={() => {
                             setDriveToken(null);
                             setAccessToken(null);
+                            setDriveFiles([]);
+                            setDriveError(null);
                           }}
                           className="font-mono text-[9px] text-[#a3a3a3] hover:text-white uppercase tracking-wider underline cursor-pointer ml-3"
                         >

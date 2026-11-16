@@ -12,15 +12,37 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Only verified Google accounts in this allowlist may manage portfolio data.
+    function hasVerifiedEmail() {
+      return isSignedIn() &&
+             request.auth.token.email is string &&
+             request.auth.token.email_verified == true;
+    }
+
+    function authEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isAllowlistedAdmin() {
+      return hasVerifiedEmail() &&
+             (authEmail() == "besofekad@gmail.com" ||
+              authEmail() == "habte919@gmail.com" ||
+              authEmail() == "dmekonnen97@gmail.com");
+    }
+
+    function isRegisteredAdmin() {
+      return hasVerifiedEmail() &&
+             exists(/databases/$(database)/documents/team_members/$(authEmail())) &&
+             get(/databases/$(database)/documents/team_members/$(authEmail())).data.isActive == true &&
+             get(/databases/$(database)/documents/team_members/$(authEmail())).data.role == "admin";
+    }
+
+    // Only verified Google accounts in the admin allowlist or active team_members
+    // records with role == "admin" may manage portfolio data and admin settings.
     // App Check: once App Check is enabled with enforcement in the Firebase console and
     // VITE_APP_CHECK_SITE_KEY is configured (see .env.example), append `&& request.app != null`
     // to the public write conditions (e.g. inquiries). Adding it earlier rejects all web traffic.
     function isAdmin() {
-      return isSignedIn() && 
-             (request.auth.token.email == "besofekad@gmail.com" ||
-              request.auth.token.email == "habte919@gmail.com") && 
-             request.auth.token.email_verified == true;
+      return isAllowlistedAdmin() || isRegisteredAdmin();
     }
 
     // ID Poisoning guard - restricts characters and length
@@ -201,11 +223,11 @@ service cloud.firestore {
              id.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
     }
 
-    // Caller must be a pre-registered, active team member (doc id == their auth email).
+    // Caller must be a pre-registered, active team member (doc id == their lowercased auth email).
     function isActiveMember() {
-      return isSignedIn() &&
-             exists(/databases/$(database)/documents/team_members/$(request.auth.token.email)) &&
-             get(/databases/$(database)/documents/team_members/$(request.auth.token.email)).data.is_active == true;
+      return hasVerifiedEmail() &&
+             exists(/databases/$(database)/documents/team_members/$(authEmail())) &&
+             get(/databases/$(database)/documents/team_members/$(authEmail())).data.isActive == true;
     }
 
     function isValidMember(data) {
@@ -249,14 +271,14 @@ service cloud.firestore {
     function canReadTimeEntry() {
       return isAdmin() ||
              (isActiveMember() &&
-              (resource.data.userId == request.auth.token.email ||
+              (resource.data.userId == authEmail() ||
                resource.data.status != 'completed' ||
                resource.data.approvalStatus == 'pending'));
     }
 
     match /team_members/{memberEmail} {
       allow get, list: if isAdmin() ||
-                        (isSignedIn() && memberEmail == request.auth.token.email) ||
+                        (hasVerifiedEmail() && memberEmail == authEmail()) ||
                         isActiveMember();
       allow create: if isAdmin() &&
                     isEmailId(memberEmail) &&
@@ -299,7 +321,7 @@ service cloud.firestore {
       allow get, list: if canReadTimeEntry();
 
       allow create: if (isAdmin() || isActiveMember()) &&
-                    incoming().userId == request.auth.token.email &&
+                    incoming().userId == authEmail() &&
                     incoming().createdAt == request.time &&
                     incoming().updatedAt == request.time &&
                     incoming().startTime <= request.time.toMillis() + 300000 &&
@@ -313,13 +335,13 @@ service cloud.firestore {
                      incoming().updatedAt == request.time &&
                      incoming().createdAt == existing().createdAt &&
                      incoming().userId == existing().userId &&
-                     ((existing().userId == request.auth.token.email &&
+                     ((existing().userId == authEmail() &&
                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clientId', 'clientName', 'workTypeId', 'workTypeName', 'notes', 'status', 'endTime', 'durationMinutes', 'updatedAt']))
                       ||
-                      (existing().userId != request.auth.token.email &&
+                      (existing().userId != authEmail() &&
                        existing().approvalStatus == 'pending' &&
                        incoming().approvalStatus in ['approved', 'rejected'] &&
-                       incoming().approvedBy == request.auth.token.email &&
+                       incoming().approvedBy == authEmail() &&
                        incoming().approvedAt == request.time &&
                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approvalStatus', 'approvedBy', 'approvedAt', 'updatedAt']))));
 
@@ -329,14 +351,14 @@ service cloud.firestore {
     match /time_entries/{entryId}/pauses/{pauseId} {
       allow get, list: if isAdmin() || isActiveMember();
       allow create: if (isAdmin() || isActiveMember()) &&
-                    get(/databases/$(database)/documents/time_entries/$(entryId)).data.userId == request.auth.token.email &&
+                    get(/databases/$(database)/documents/time_entries/$(entryId)).data.userId == authEmail() &&
                     incoming().keys().hasOnly(['pausedAt', 'resumedAt']) &&
                     incoming().pausedAt is number &&
                     incoming().pausedAt > 0 &&
                     incoming().pausedAt <= request.time.toMillis() + 300000 &&
                     incoming().resumedAt == null;
       allow update: if (isAdmin() || isActiveMember()) &&
-                    get(/databases/$(database)/documents/time_entries/$(entryId)).data.userId == request.auth.token.email &&
+                    get(/databases/$(database)/documents/time_entries/$(entryId)).data.userId == authEmail() &&
                     request.resource.data.diff(resource.data).affectedKeys().hasOnly(['resumedAt']) &&
                     incoming().resumedAt is number &&
                     incoming().resumedAt >= resource.data.pausedAt &&
