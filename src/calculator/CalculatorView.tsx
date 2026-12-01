@@ -28,6 +28,7 @@ export default function CalculatorView() {
   const { config: pricingConfig } = usePricingConfig();
 
   const [deliverables, setDeliverables] = useState<DeliverablesState>(INITIAL_DELIVERABLES);
+  const [nameError, setNameError] = useState<string | null>(null);
   // Hidden until the client finishes the scope form and presses the estimate CTA.
   const [estimateRevealed, setEstimateRevealed] = useState(false);
 
@@ -152,6 +153,8 @@ export default function CalculatorView() {
 
   const handleResetCalculator = () => {
     setDeliverables(INITIAL_DELIVERABLES);
+    setNameError(null);
+    setEstimateRevealed(false);
   };
 
   const breakdown = useMemo(() => {
@@ -159,6 +162,16 @@ export default function CalculatorView() {
   }, [deliverables, pricingConfig]);
 
   const revealEstimate = () => {
+    if (!deliverables.clientName.trim()) {
+      setNameError('Enter a client or brand name to view your estimate.');
+      requestAnimationFrame(() => {
+        const input = document.getElementById('client-name-input');
+        input?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+        input?.focus({ preventScroll: true });
+      });
+      return;
+    }
+    setNameError(null);
     setEstimateRevealed(true);
     requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
   };
@@ -210,9 +223,11 @@ export default function CalculatorView() {
             >
               <DiscoverySection
                 clientName={deliverables.clientName}
-                onClientNameChange={(name) =>
-                  setDeliverables((prev) => ({ ...prev, clientName: name }))
-                }
+                nameError={nameError}
+                onClientNameChange={(name) => {
+                  setDeliverables((prev) => ({ ...prev, clientName: name }));
+                  if (name.trim()) setNameError(null);
+                }}
                 industryScale={deliverables.industryScale}
                 onIndustryScaleChange={(scale) =>
                   setDeliverables((prev) => ({ ...prev, industryScale: scale }))

@@ -16,6 +16,7 @@ import { isLinkedVideoStyle } from '../utils/pricing';
 
 interface DiscoverySectionProps {
   clientName: string;
+  nameError?: string | null;
   onClientNameChange: (name: string) => void;
   industryScale: IndustryScaleKey;
   onIndustryScaleChange: (industry: IndustryScaleKey) => void;
@@ -50,6 +51,7 @@ function isStyleCardActive(cardKey: BaseVideoStyleKey, selected: VideoStyleKey):
 
 export const DiscoverySection: React.FC<DiscoverySectionProps> = ({
   clientName,
+  nameError,
   onClientNameChange,
   industryScale,
   onIndustryScaleChange,
@@ -68,34 +70,33 @@ export const DiscoverySection: React.FC<DiscoverySectionProps> = ({
         </span>
       </div>
 
-      {/* 1. Client Name — the invitation text leads with an animated amber sheen
-             and a blinking caret so the quiet label can't be missed; it stays up
-             until the first character is typed (reduced-motion users see it static). */}
       <div>
-        <label
-          htmlFor="client-name-input"
-          className="block font-mono text-[10px] tracking-[0.18em] text-neutral-200 uppercase mb-2"
-        >
-          Client or Brand Name
-        </label>
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+          <label htmlFor="client-name-input" className="font-sans text-base font-medium text-white sm:text-lg">
+            Client or brand name
+          </label>
+          <span className="font-mono text-[10px] tracking-[0.16em] text-[#F9A136] uppercase">Required</span>
+        </div>
         <div className="relative">
-          {!clientName && (
-            <span
-              aria-hidden="true"
-              className="brand-invite-text pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 select-none whitespace-nowrap font-sans text-base sm:text-lg"
-            >
-              Enter brand name
-              <span className="brand-invite-caret" />
-            </span>
-          )}
           <input
             id="client-name-input"
             type="text"
             value={clientName}
             onChange={(e) => onClientNameChange(e.target.value)}
-            className="w-full border-b border-white/25 bg-transparent px-0 py-3 font-sans text-base text-white transition-colors focus:border-[#F9A136] focus:outline-none sm:text-lg"
+            placeholder="Enter your brand name"
+            required
+            aria-invalid={Boolean(nameError)}
+            aria-describedby={nameError ? 'client-name-help client-name-error' : 'client-name-help'}
+            className="peer w-full rounded-sm border-0 bg-gradient-to-r from-[#F9A136]/20 via-white/[0.06] to-white/[0.02] px-4 py-4 font-sans text-base text-white placeholder:text-transparent transition-colors hover:from-[#F9A136]/25 focus:from-[#F9A136]/25"
           />
+          {!clientName && (
+            <span aria-hidden="true" className="brand-invite-text pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 select-none font-sans text-base peer-focus:opacity-0">
+              Enter your brand name
+            </span>
+          )}
         </div>
+        <p id="client-name-help" className="mt-2.5 text-sm text-neutral-400">This name appears on your estimate and PDF.</p>
+        {nameError && <p id="client-name-error" role="alert" className="mt-2 text-sm text-red-300">{nameError}</p>}
       </div>
 
       {/* 2. Organization Scale */}
