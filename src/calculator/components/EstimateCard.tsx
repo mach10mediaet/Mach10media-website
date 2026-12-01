@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { CalculationBreakdown, VideoStyleKey } from '../types';
-import { formatETB, isLinkedVideoStyle } from '../utils/pricing';
+import { formatETB, formatTaxRate, isLinkedVideoStyle } from '../utils/pricing';
 import { ArrowUpRight, Check } from 'lucide-react';
 import {
   INDUSTRY_OPTIONS,
@@ -162,7 +162,7 @@ export const EstimateCard: React.FC<EstimateCardProps> = ({ breakdown }) => {
         </div>
 
         <div className="mt-4 flex items-center justify-between font-mono text-[11px] tracking-[0.12em]">
-          <span className="text-[#8c8c8c] uppercase">Total Inc. 15% VAT</span>
+          <span className="text-[#8c8c8c] uppercase">Total Inc. {formatTaxRate(breakdown.taxRate)} VAT</span>
           <span className="font-medium text-white tabular-nums">
             {formatETB(breakdown.grandTotal)} ETB
           </span>

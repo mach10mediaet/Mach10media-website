@@ -19,6 +19,7 @@ interface DeliverablesSectionProps {
   storyTierUnlocked: boolean;
   totalPosts: number;
   isEngagementWaived: boolean;
+  engagementThreshold: number;
 }
 
 export const DeliverablesSection: React.FC<DeliverablesSectionProps> = ({
@@ -34,6 +35,7 @@ export const DeliverablesSection: React.FC<DeliverablesSectionProps> = ({
   storyTierUnlocked,
   totalPosts,
   isEngagementWaived,
+  engagementThreshold,
 }) => {
   const videoSplitHint =
     videoStyleSplit.isLinked && videoCount > 0
@@ -117,7 +119,7 @@ export const DeliverablesSection: React.FC<DeliverablesSectionProps> = ({
                 </span>
                 {engagementReport && isEngagementWaived && (
                   <span className="font-mono text-[9px] tracking-[0.16em] text-[#F9A136] uppercase">
-                    Free (8+ Posts)
+                    Free ({engagementThreshold}+ Posts)
                   </span>
                 )}
               </div>

@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import type { CalculationBreakdown, IndustryScaleKey, VideoStyleKey } from '../types';
-import { formatETB } from './pricing';
+import { formatETB, formatTaxRate } from './pricing';
+import ethiopicFontUrl from '../assets/AbyssinicaSIL-R.ttf?url';
 
 const SCALE_LABELS: Record<IndustryScaleKey, string> = {
   small: 'Startup & Indie',
@@ -17,557 +18,266 @@ const STYLE_LABELS: Record<VideoStyleKey, string> = {
   lifestyle_commercial: 'Lifestyle + Commercial',
 };
 
-// Palette (RGB) — mirrors the site: carbon page, white editorial type, amber accents.
-const CARBON: [number, number, number] = [8, 8, 8];
-const WHITE: [number, number, number] = [245, 245, 245];
-const MUTED: [number, number, number] = [138, 138, 138];
-const DIM: [number, number, number] = [78, 78, 78];
-const HAIRLINE: [number, number, number] = [36, 36, 36];
-const AMBER: [number, number, number] = [249, 161, 54];
-
-// Page geometry (mm)
-const PAGE_W = 210;
-const PAGE_H = 297;
-const MARGIN = 20;
-const LEFT = MARGIN;
-const RIGHT = PAGE_W - MARGIN;
-const CONTENT_W = RIGHT - LEFT;
-const FOOTER_TOP = 268;
-
-async function loadLogoDataUrl(): Promise<string | null> {
-  if (typeof window === 'undefined') return null;
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = img.naturalWidth || 1344;
-        canvas.height = img.naturalHeight || 705;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return resolve(null);
-        ctx.drawImage(img, 0, 0);
-        resolve(canvas.toDataURL('image/png'));
-      } catch {
-        resolve(null);
-      }
-    };
-    img.onerror = () => resolve(null);
-    img.src = '/mach10-logo.png';
-  });
-}
+type Color = [number, number, number];
+const INK: Color = [24, 24, 24];
+const GREY: Color = [100, 100, 100];
+const FAINT: Color = [221, 219, 215];
+const PAPER: Color = [248, 247, 244];
+const ORANGE: Color = [249, 161, 54];
+const WHITE: Color = [255, 255, 255];
+const LEFT = 20;
+const RIGHT = 190;
+const WIDTH = RIGHT - LEFT;
+const FOOTER_Y = 274;
+const CONTENT_BOTTOM = FOOTER_Y - 8;
 
 type Font = 'normal' | 'bold';
-
-/** Sets font, size and color in one call. */
-function style(
-  doc: jsPDF,
-  font: Font,
-  size: number,
-  color: [number, number, number]
-) {
+function style(doc: jsPDF, font: Font, size: number, color: Color) {
   doc.setFont('helvetica', font);
   doc.setFontSize(size);
-  doc.setTextColor(color[0], color[1], color[2]);
+  doc.setTextColor(...color);
 }
 
-/** Truncates text with an ellipsis so it never exceeds maxWidth (uses current font/size). */
-function fit(doc: jsPDF, text: string, maxWidth: number): string {
-  if (doc.getTextWidth(text) <= maxWidth) return text;
-  let out = text;
-  while (out.length > 1 && doc.getTextWidth(out + '...') > maxWidth) {
-    out = out.slice(0, -1);
-  }
-  return out.trimEnd() + '...';
+function fit(doc: jsPDF, text: string, width: number): string {
+  if (doc.getTextWidth(text) <= width) return text;
+  let result = text;
+  while (result.length && doc.getTextWidth(`${result}...`) > width) result = result.slice(0, -1);
+  return `${result.trimEnd()}...`;
 }
 
-/** Left-aligned label with letter spacing (only used for short caps labels). */
-function label(doc: jsPDF, text: string, x: number, y: number, space = 0.25) {
-  doc.setCharSpace(space);
-  doc.text(text, x, y);
-  doc.setCharSpace(0);
-}
-
-/** Right-aligned letterspaced label — width includes the manual char space. */
-function labelRight(doc: jsPDF, text: string, rightEdge: number, y: number, space = 0.25) {
-  const w = doc.getTextWidth(text) + space * Math.max(0, text.length - 1);
-  doc.setCharSpace(space);
-  doc.text(text, rightEdge - w, y);
-  doc.setCharSpace(0);
-}
-
-function hairline(doc: jsPDF, y: number, color = HAIRLINE) {
-  doc.setDrawColor(color[0], color[1], color[2]);
+function line(doc: jsPDF, y: number) {
+  doc.setDrawColor(...FAINT);
   doc.setLineWidth(0.2);
   doc.line(LEFT, y, RIGHT, y);
 }
 
-/** Editorial section header — amber index numeral + tracked caps title + right tally,
- *  matching the numbered sections on the Rates page (01 Brand Profile / 02 Baseline…). */
-function sectionHeader(doc: jsPDF, num: string, title: string, tally: string | null, y: number) {
-  style(doc, 'bold', 7.5, AMBER);
-  doc.text(num, LEFT, y);
-
-  style(doc, 'bold', 7.5, WHITE);
-  label(doc, title, LEFT + 6.5, y, 0.3);
-
-  if (tally) {
-    style(doc, 'bold', 7, AMBER);
-    doc.text(tally, RIGHT, y, { align: 'right' });
-  }
-}
-
-/* Footer block — numbered 01 TERMS / 02 CONNECT columns and a coordinates baseline,
-   mirroring the redesigned site footer (01 Site Map / 02 The Studio / 03 Connect). */
-function drawFooter(doc: jsPDF) {
-  hairline(doc, FOOTER_TOP);
-
-  const year = new Date().getFullYear();
-  const terms =
-    'Valid for 30 days from issuance. Production begins upon agreement and mobilization retainer.';
-
-  // 01 — Terms
-  style(doc, 'bold', 7, AMBER);
-  doc.text('01', LEFT, FOOTER_TOP + 7.6);
-  style(doc, 'bold', 7, WHITE);
-  label(doc, 'TERMS', LEFT + 5.8, FOOTER_TOP + 7.6, 0.3);
-
-  style(doc, 'normal', 6.5, MUTED);
-  doc.text(doc.splitTextToSize(terms, 92), LEFT, FOOTER_TOP + 13);
-
-  // 02 — Connect
-  const CX = 126;
-  style(doc, 'bold', 7, AMBER);
-  doc.text('02', CX, FOOTER_TOP + 7.6);
-  style(doc, 'bold', 7, WHITE);
-  label(doc, 'CONNECT', CX + 5.8, FOOTER_TOP + 7.6, 0.3);
-
-  style(doc, 'normal', 6, DIM);
-  label(doc, 'EMAIL', CX, FOOTER_TOP + 13.4, 0.22);
-  style(doc, 'normal', 6.5, WHITE);
-  doc.text('mach10media.et@gmail.com', CX + 14, FOOTER_TOP + 13.4);
-
-  style(doc, 'normal', 6, DIM);
-  label(doc, 'WHATSAPP', CX, FOOTER_TOP + 18, 0.22);
-  style(doc, 'normal', 6.5, WHITE);
-  doc.text('+251 920 523 976', CX + 14, FOOTER_TOP + 18);
-
-  // Baseline — ownership + coordinates, exactly like the site footer.
-  style(doc, 'normal', 6, MUTED);
-  doc.setCharSpace(0.18);
-  doc.text(`MACH10 MEDIA CO © ${year} — ALL RIGHTS RESERVED`, LEFT, FOOTER_TOP + 24.5);
-  doc.text(`ADDIS ABABA · ETHIOPIA · 09°02'N 38°46'E`, RIGHT, FOOTER_TOP + 24.5, { align: 'right' });
+function caps(doc: jsPDF, value: string, x: number, y: number) {
+  doc.setCharSpace(0.25);
+  doc.text(value, x, y);
   doc.setCharSpace(0);
 }
 
-function buildXSpecs(x: CalculationBreakdown['channels']['x']): string {
-  const parts: string[] = [];
-  if (x.postCount > 0) {
-    parts.push(`${x.postCount} X post${x.postCount > 1 ? 's' : ''} (16:9 / 1:1)`);
+async function addEthiopicFont(doc: jsPDF, suppliedFont?: Uint8Array) {
+  const response = suppliedFont ? null : await fetch(ethiopicFontUrl);
+  if (response && !response.ok) throw new Error('Could not load the PDF font.');
+  const bytes = suppliedFont ?? new Uint8Array(await response!.arrayBuffer());
+  const chunks: string[] = [];
+  for (let i = 0; i < bytes.length; i += 8192) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
   }
-  if (x.threadCount > 0) {
-    parts.push(`${x.threadCount} narrative thread${x.threadCount > 1 ? 's' : ''}`);
-  }
-  if (x.videoReposts > 0) {
-    parts.push(`${x.videoReposts} adapted reel clip${x.videoReposts > 1 ? 's' : ''}`);
-  }
-  return parts.length > 0
-    ? parts.join('  ·  ')
-    : 'X posts (16:9 / 1:1)  ·  Narrative threads  ·  Reel cutdowns';
+  doc.addFileToVFS('AbyssinicaSIL-R.ttf', btoa(chunks.join('')));
+  doc.addFont('AbyssinicaSIL-R.ttf', 'Abyssinica', 'normal');
 }
 
-function buildLinkedInSpecs(li: CalculationBreakdown['channels']['linkedin']): string {
-  const parts: string[] = [];
-  if (li.postCount > 0) {
-    parts.push(`${li.postCount} executive post${li.postCount > 1 ? 's' : ''}`);
+function amount(doc: jsPDF, text: string, right: number, y: number, maxWidth: number, size: number, color: Color) {
+  style(doc, 'bold', size, color);
+  while (doc.getTextWidth(text) > maxWidth && size > 1) {
+    size -= 0.5;
+    doc.setFontSize(size);
   }
-  if (li.carouselCount > 0) {
-    parts.push(`${li.carouselCount} PDF carousel${li.carouselCount > 1 ? 's' : ''} (4:5)`);
-  }
-  if (li.videoReposts > 0) {
-    parts.push(`${li.videoReposts} native video clip${li.videoReposts > 1 ? 's' : ''}`);
-  }
-  return parts.length > 0
-    ? parts.join('  ·  ')
-    : 'Executive copy  ·  PDF document carousels (4:5)  ·  Native video';
+  doc.text(text, right, y, { align: 'right' });
 }
 
-function buildYouTubeSpecs(yt: CalculationBreakdown['channels']['youtube']): string {
-  const parts: string[] = [];
-  if (yt.shortsCount > 0) {
-    parts.push(
-      `${yt.shortsCount} YouTube Short${yt.shortsCount > 1 ? 's' : ''} (9:16 reused reels)`
-    );
+interface ScopeRow {
+  title: string;
+  detail: string;
+  quantity: string;
+  note?: string;
+}
+
+function drawSection(doc: jsPDF, number: string, title: string, y: number): number {
+  style(doc, 'bold', 8, INK);
+  doc.setFillColor(...ORANGE);
+  doc.roundedRect(LEFT, y - 4.2, 9, 6, 1, 1, 'F');
+  doc.text(number, LEFT + 4.5, y, { align: 'center' });
+  caps(doc, title, LEFT + 13, y);
+  line(doc, y + 3);
+  return y + 3;
+}
+
+function drawRows(doc: jsPDF, rows: ScopeRow[], y: number): number {
+  for (const row of rows) {
+    style(doc, 'bold', 8.5, INK);
+    doc.text(fit(doc, row.title, 112), LEFT, y + 5.5);
+    doc.text(row.quantity, RIGHT, y + 5.5, { align: 'right' });
+    style(doc, 'normal', 7, GREY);
+    doc.text(fit(doc, row.detail, 125), LEFT, y + 9.8);
+    if (row.note) {
+      style(doc, 'bold', 6.5, GREY);
+      doc.text(row.note, RIGHT, y + 9.8, { align: 'right' });
+    }
+    y += 12;
+    line(doc, y);
   }
-  if (yt.landscapeCount > 0) {
-    parts.push(
-      `${yt.landscapeCount} landscape 16:9 video${
-        yt.landscapeCount > 1 ? 's' : ''
-      } (1920x1080 + thumbnail)`
-    );
-  }
-  return parts.length > 0
-    ? parts.join('  ·  ')
-    : 'YouTube Shorts (9:16)  ·  Dedicated 16:9 (1920x1080) + custom thumbnail';
+  return y;
+}
+
+function drawFooter(doc: jsPDF, page: number, pageCount: number) {
+  line(doc, FOOTER_Y);
+  style(doc, 'bold', 7, INK);
+  doc.text('MACH10 MEDIA', LEFT, FOOTER_Y + 6);
+  style(doc, 'normal', 7, GREY);
+  doc.text('mach10media.et@gmail.com  |  +251920969486', LEFT, FOOTER_Y + 11);
+  doc.text(`ADDIS ABABA, ETHIOPIA  /  ${page} OF ${pageCount}`, RIGHT, FOOTER_Y + 6, { align: 'right' });
 }
 
 export async function generateQuotePDF(
   breakdown: CalculationBreakdown,
-  options: { logoDataUrl?: string | null; save?: boolean } = {}
+  options: { logoDataUrl?: string | null; save?: boolean; fontData?: Uint8Array } = {}
 ): Promise<jsPDF> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const logo =
-    options.logoDataUrl !== undefined ? options.logoDataUrl : await loadLogoDataUrl();
+  const now = new Date();
+  const reference = `M10-${now.getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const date = now.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }).toUpperCase();
+  const suite = breakdown.activePreset === 'custom'
+    ? 'Custom Scope'
+    : `${breakdown.activePreset.charAt(0).toUpperCase()}${breakdown.activePreset.slice(1)} Suite`;
+  const client = breakdown.clientName.trim() || 'Valued Partner';
+  const needsEthiopicFont = /[\u1200-\u139f\u2d80-\u2ddf\uab00-\uab2f]/.test(client);
+  if (needsEthiopicFont) await addEthiopicFont(doc, options.fontData);
 
-  // Background
-  doc.setFillColor(CARBON[0], CARBON[1], CARBON[2]);
-  doc.rect(0, 0, PAGE_W, PAGE_H, 'F');
+  const continuationPage = () => {
+    doc.addPage();
+    style(doc, 'bold', 9, INK);
+    caps(doc, 'MACH10 MEDIA  /  MONTHLY ESTIMATE', LEFT, 23);
+    style(doc, 'normal', 7, GREY);
+    doc.text(reference, RIGHT, 23, { align: 'right' });
+    line(doc, 28);
+    return 36;
+  };
 
-  const refNumber = `M10-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-  const dateStr = new Date()
-    .toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
-    .toUpperCase();
+  // A restrained, light masthead makes the estimate practical to print.
+  doc.setFillColor(...ORANGE);
+  doc.rect(LEFT, 18, 9, 2, 'F');
+  style(doc, 'bold', 10, INK);
+  caps(doc, 'MACH10 MEDIA', LEFT, 27);
+  style(doc, 'normal', 7, GREY);
+  doc.text('CREATIVE STUDIO  /  ADDIS ABABA', LEFT, 32);
+  style(doc, 'bold', 7, GREY);
+  doc.text('MONTHLY PRODUCTION', RIGHT, 23, { align: 'right' });
+  doc.text('ESTIMATE', RIGHT, 27, { align: 'right' });
+  style(doc, 'normal', 7, GREY);
+  doc.text(`${reference}  /  ${date}`, RIGHT, 32, { align: 'right' });
 
-  // =========================================================================
-  // 1. MASTHEAD — wordmark treatment from the redesigned footer: micro studio
-  //    line, giant lowercase 'mach10' with 'media' as an outlined stroke,
-  //    positioning line. (y 16 - 44.5)
-  // =========================================================================
-  const MAST_LABEL_Y = 20.2;
-  const WORD_BASE = 33.6;
-  const WORD_SIZE = 24;
+  style(doc, 'bold', 25, INK);
+  doc.text('Your monthly', LEFT, 45);
+  doc.text('production scope.', LEFT, 55);
+  style(doc, 'normal', 8, GREY);
+  doc.text('A tailored estimate for your content and distribution.', LEFT, 62);
 
-  if (logo) {
-    doc.addImage(logo, 'PNG', LEFT, MAST_LABEL_Y - 2.4, 6.8, 3.6);
-  }
-  style(doc, 'normal', 6.5, MUTED);
-  label(doc, 'MACH10 MEDIA — ADDIS ABABA', LEFT + (logo ? 9.5 : 0), MAST_LABEL_Y, 0.3);
-
-  // wordmark: 'mach10' light fill + 'media' stroke outline (webkit-stroke echo)
-  style(doc, 'normal', WORD_SIZE, WHITE);
-  const w1 = doc.getTextWidth('mach10');
-  doc.text('mach10', LEFT, WORD_BASE);
-  style(doc, 'bold', WORD_SIZE, WHITE);
-  doc.setDrawColor(WHITE[0], WHITE[1], WHITE[2]);
-  doc.setLineWidth(0.35);
-  doc.text('media', LEFT + w1 + 2.2, WORD_BASE, { renderingMode: 'stroke' });
-  doc.setLineWidth(0.2);
-
-  // right block — what this document is, aligned to the wordmark baseline
-  style(doc, 'bold', 7.5, WHITE);
-  doc.text('MONTHLY PRODUCTION ESTIMATE', RIGHT, WORD_BASE - 5.2, { align: 'right' });
-  style(doc, 'normal', 7, MUTED);
-  doc.text(`${refNumber}  ·  ${dateStr}`, RIGHT, WORD_BASE, { align: 'right' });
-
-  style(doc, 'normal', 7, MUTED);
-  const positioning =
-    'High-contrast media, campaign thinking, and visual systems for brands that want culture-level presence.';
-  doc.text(doc.splitTextToSize(positioning, 150), LEFT, WORD_BASE + 7.6);
-
-  hairline(doc, 45.5);
-
-  // =========================================================================
-  // 2. META COLUMNS — the footer's numbered columns (amber numeral left,
-  //    label right, hairline top rule): 01 CLIENT / 02 SUITE / 03 SCALE / 04 DIRECTION
-  // =========================================================================
-  const stripTop = 50.5;
-  hairline(doc, stripTop);
-
-  const colW = CONTENT_W / 4; // 42.5mm
-  const colPad = 3; // keeps value text clear of the next column
-  const baseSuite =
-    breakdown.activePreset === 'custom'
-      ? 'Custom Scope'
-      : `${breakdown.activePreset.charAt(0).toUpperCase()}${breakdown.activePreset.slice(1)} Suite`;
-  const suite =
-    breakdown.activeChannelsCount > 0
-      ? `${baseSuite} (+${breakdown.activeChannelsCount} Ch)`
-      : baseSuite;
-
+  const clientStyle = () => {
+    style(doc, 'bold', 8, INK);
+    if (needsEthiopicFont) doc.setFont('Abyssinica', 'normal');
+  };
+  clientStyle();
+  const clientLines = doc.splitTextToSize(client, 53) as string[];
+  // Leave space for the footer, and carry exceptionally long names onto continuation pages.
+  const firstLines = clientLines.splice(0, 40);
+  const metaHeight = Math.max(22, 14.5 + (firstLines.length - 1) * 3.7);
+  doc.setFillColor(...PAPER);
+  doc.roundedRect(LEFT, 68, WIDTH, metaHeight, 1.5, 1.5, 'F');
   const meta = [
-    { num: '01', label: 'CLIENT', value: breakdown.clientName.trim() || 'Valued Partner', accent: false },
-    { num: '02', label: 'SUITE', value: suite, accent: true },
-    { num: '03', label: 'SCALE', value: SCALE_LABELS[breakdown.industryScale] ?? 'Standard', accent: false },
-    { num: '04', label: 'DIRECTION', value: STYLE_LABELS[breakdown.videoStyle] ?? 'Essential', accent: false },
+    { label: 'PREPARED FOR', value: firstLines, x: LEFT + 4, client: true },
+    { label: 'PACKAGE', value: [suite], x: LEFT + 61, width: 26 },
+    { label: 'BRAND SCALE', value: [SCALE_LABELS[breakdown.industryScale]], x: LEFT + 91, width: 33 },
+    { label: 'VIDEO DIRECTION', value: [STYLE_LABELS[breakdown.videoStyle]], x: LEFT + 128, width: 38 },
   ];
-
-  meta.forEach((m, i) => {
-    const x = LEFT + i * colW;
-    const maxW = colW - colPad;
-
-    style(doc, 'bold', 7, AMBER);
-    doc.text(m.num, x, stripTop + 5.4);
-    style(doc, 'normal', 6.5, MUTED);
-    labelRight(doc, m.label, x + colW - colPad, stripTop + 5.4, 0.22);
-
-    style(doc, 'bold', 8.8, m.accent ? AMBER : WHITE);
-    doc.text(fit(doc, m.value, maxW), x, stripTop + 12.4);
+  meta.forEach(({ label, value, x, client: isClient, width }) => {
+    style(doc, 'bold', 6.3, GREY);
+    caps(doc, label, x, 75);
+    if (isClient) clientStyle();
+    else style(doc, 'bold', 8, INK);
+    const lines = isClient ? value : doc.splitTextToSize(value[0], width!) as string[];
+    lines.forEach((text, index) => doc.text(text, x, 81 + index * 3.7));
   });
-
-  // bottom rule for the strip
-  hairline(doc, stripTop + 16.5);
-
-  // =========================================================================
-  // 3. SECTION 01 — CORE DELIVERABLES  (y ~76 - 150)
-  // =========================================================================
-  let y = 78;
-
-  sectionHeader(doc, '01', 'CORE DELIVERABLES (IG / TIKTOK / FB)', `${breakdown.totalPosts} CORE POSTS`, y);
-
-  y += 4;
-  hairline(doc, y);
-
-  const videoSpecs =
-    breakdown.videoStyleSplit.isLinked && breakdown.videoCount > 0
-      ? `${breakdown.videoStyleSplit.primaryCount} ${breakdown.videoStyleSplit.primaryLabel} + ${breakdown.videoStyleSplit.secondaryCount} ${breakdown.videoStyleSplit.secondaryLabel}  ·  9:16 vertical  ·  Averaged rate`
-      : '9:16 vertical  ·  1080x1920  ·  Up to 60s  ·  Color grade & sound design';
-
-  const rows = [
-    {
-      num: '01',
-      title: 'SHORT-FORM VIDEO & REELS (9:16)',
-      specs: videoSpecs,
-      qty: breakdown.videoCount > 0 ? `${breakdown.videoCount} VIDEOS` : '-',
-      note: breakdown.videoTierUnlocked ? 'VOLUME RATE' : (null as string | null),
-      active: breakdown.videoCount > 0,
-    },
-    {
-      num: '02',
-      title: 'COMMERCIAL PHOTOGRAPHY',
-      specs: '4:5 social framing  ·  High-res master stills included',
-      qty: breakdown.photoCount > 0 ? `${breakdown.photoCount} STILLS` : '-',
-      note: breakdown.visualTierUnlocked && breakdown.photoCount > 0 ? 'VOLUME RATE' : null,
-      active: breakdown.photoCount > 0,
-    },
-    {
-      num: '03',
-      title: 'EDITORIAL GRAPHIC DESIGN',
-      specs: '4:5 ratio  ·  Carousels & branded visual systems',
-      qty: breakdown.graphicCount > 0 ? `${breakdown.graphicCount} POSTS` : '-',
-      note: breakdown.visualTierUnlocked && breakdown.graphicCount > 0 ? 'VOLUME RATE' : null,
-      active: breakdown.graphicCount > 0,
-    },
-    {
-      num: '04',
-      title: 'SOCIAL STORIES',
-      specs: '9:16 full screen  ·  Daily engagement frames',
-      qty: breakdown.storyCount > 0 ? `${breakdown.storyCount} FRAMES` : '-',
-      note: breakdown.storyTierUnlocked ? 'VOLUME RATE' : null,
-      active: breakdown.storyCount > 0,
-    },
-    {
-      num: '05',
-      title: 'ENGAGEMENT & MONTHLY ANALYTICS',
-      specs: 'Monthly performance audit  ·  KPI review',
-      qty: breakdown.engagementReportIncluded ? 'INCLUDED' : '-',
-      note: breakdown.engagementReportIncluded && breakdown.isEngagementWaived ? 'FEE WAIVED' : null,
-      active: breakdown.engagementReportIncluded,
-    },
-  ];
-
-  const ROW_H = 14;
-  const TEXT_X = LEFT + 10; // title/spec column start
-  const QTY_COL_W = 34; // reserved on the right for quantity
-  const TEXT_MAX_W = CONTENT_W - 10 - QTY_COL_W - 4; // never reaches quantity column
-
-  rows.forEach((r) => {
-    const titleY = y + 6.2;
-    const specY = y + 10.8;
-
-    style(doc, 'bold', 8, r.active ? AMBER : DIM);
-    doc.text(r.num, LEFT, titleY);
-
-    style(doc, 'bold', 8.8, r.active ? WHITE : DIM);
-    doc.text(fit(doc, r.title, TEXT_MAX_W), TEXT_X, titleY);
-
-    style(doc, 'normal', 6.8, r.active ? MUTED : DIM);
-    doc.text(fit(doc, r.specs, TEXT_MAX_W), TEXT_X, specY);
-
-    style(doc, 'bold', 8.8, r.active ? WHITE : DIM);
-    doc.text(r.qty, RIGHT, titleY, { align: 'right' });
-
-    if (r.note) {
-      style(doc, 'bold', 6, AMBER);
-      doc.text(r.note, RIGHT, specY, { align: 'right' });
-    }
-
-    y += ROW_H;
-    hairline(doc, y);
-  });
-
-  // =========================================================================
-  // 4. SECTION 02 — CHANNEL ADD-ONS  (conditional, only when >=1 channel enabled)
-  // =========================================================================
-  const channelRows: {
-    code: string;
-    title: string;
-    specs: string;
-    qty: string;
-    note: string | null;
-  }[] = [];
-
-  if (breakdown.channels.x.enabled) {
-    const x = breakdown.channels.x;
-    const totalX = x.postCount + x.threadCount + x.videoReposts;
-    channelRows.push({
-      code: 'X',
-      title: 'X (TWITTER) DISTRIBUTION',
-      specs: buildXSpecs(x),
-      qty: totalX > 0 ? `${totalX} ITEMS` : 'ACTIVE',
-      note:
-        breakdown.xRepostsCharged > 0
-          ? 'ADAPTATION FEE'
-          : x.videoReposts > 0
-          ? 'REPOSTS INCLUDED'
-          : null,
-    });
+  let scopeY = 68 + metaHeight + 10;
+  while (clientLines.length) {
+    const pageY = continuationPage();
+    const continuedLines = clientLines.splice(0, 40);
+    const height = Math.max(22, 14.5 + (continuedLines.length - 1) * 3.7);
+    doc.setFillColor(...PAPER);
+    doc.roundedRect(LEFT, pageY, WIDTH, height, 1.5, 1.5, 'F');
+    style(doc, 'bold', 6.3, GREY);
+    caps(doc, 'PREPARED FOR  /  CONTINUED', LEFT + 4, pageY + 7);
+    clientStyle();
+    continuedLines.forEach((text, index) => doc.text(text, LEFT + 4, pageY + 13 + index * 3.7));
+    scopeY = pageY + height + 10;
   }
 
-  if (breakdown.channels.linkedin.enabled) {
-    const li = breakdown.channels.linkedin;
-    const totalLI = li.postCount + li.carouselCount + li.videoReposts;
-    channelRows.push({
-      code: 'IN',
-      title: 'LINKEDIN B2B DISTRIBUTION',
-      specs: buildLinkedInSpecs(li),
-      qty: totalLI > 0 ? `${totalLI} ITEMS` : 'ACTIVE',
-      note:
-        breakdown.linkedinRepostsCharged > 0
-          ? 'ADAPTATION FEE'
-          : li.videoReposts > 0
-          ? 'REPOSTS INCLUDED'
-          : null,
+  const core: ScopeRow[] = [];
+  if (breakdown.videoCount) {
+    const split = breakdown.videoStyleSplit;
+    core.push({
+      title: 'Short-form video & reels',
+      detail: split.isLinked
+        ? `${split.primaryCount} ${split.primaryLabel} + ${split.secondaryCount} ${split.secondaryLabel}`
+        : 'Vertical video, 9:16',
+      quantity: `${breakdown.videoCount} VIDEOS`,
+      note: breakdown.videoTierUnlocked ? 'VOLUME RATE' : undefined,
     });
   }
+  if (breakdown.photoCount) core.push({ title: 'Photography', detail: 'Social framing and high-resolution stills', quantity: `${breakdown.photoCount} PHOTOS`, note: breakdown.visualTierUnlocked ? 'VOLUME RATE' : undefined });
+  if (breakdown.graphicCount) core.push({ title: 'Graphic design', detail: 'Social posts and branded carousels', quantity: `${breakdown.graphicCount} POSTS`, note: breakdown.visualTierUnlocked ? 'VOLUME RATE' : undefined });
+  if (breakdown.storyCount) core.push({ title: 'Social stories', detail: 'Vertical story frames', quantity: `${breakdown.storyCount} FRAMES`, note: breakdown.storyTierUnlocked ? 'VOLUME RATE' : undefined });
+  if (breakdown.engagementReportIncluded) core.push({ title: 'Monthly analytics report', detail: 'Performance and KPI review', quantity: 'INCLUDED', note: breakdown.isEngagementWaived ? 'FEE WAIVED' : undefined });
+  if (!core.length) core.push({ title: 'No core deliverables selected', detail: 'Adjust the scope in the rate estimator.', quantity: '-' });
 
-  if (breakdown.channels.youtube.enabled) {
-    const yt = breakdown.channels.youtube;
-    const totalYT = yt.shortsCount + yt.landscapeCount;
-    let ytNote: string | null = null;
-    if (breakdown.youtubeLandscapeTierUnlocked) {
-      ytNote = 'VOLUME RATE';
-    } else if (yt.landscapeCount > 0) {
-      ytNote = '16:9 PRODUCTION';
-    } else if (breakdown.youtubeShortsCharged > 0) {
-      ytNote = 'ADAPTATION FEE';
-    } else if (yt.shortsCount > 0) {
-      ytNote = 'SHORTS INCLUDED';
-    }
-    channelRows.push({
-      code: 'YT',
-      title: 'YOUTUBE SHORTS & LONG-FORM (16:9)',
-      specs: buildYouTubeSpecs(yt),
-      qty: totalYT > 0 ? `${totalYT} VIDEOS` : 'ACTIVE',
-      note: ytNote,
-    });
-  }
+  const channels: ScopeRow[] = [];
+  const x = breakdown.channels.x;
+  if (x.enabled) channels.push({ title: 'X (Twitter)', detail: `${x.postCount} posts  /  ${x.threadCount} threads  /  ${x.videoReposts} adapted clips`, quantity: 'ACTIVE', note: breakdown.xRepostsCharged ? 'ADAPTATION FEE' : undefined });
+  const li = breakdown.channels.linkedin;
+  if (li.enabled) channels.push({ title: 'LinkedIn', detail: `${li.postCount} posts  /  ${li.carouselCount} carousels  /  ${li.videoReposts} adapted clips`, quantity: 'ACTIVE', note: breakdown.linkedinRepostsCharged ? 'ADAPTATION FEE' : undefined });
+  const yt = breakdown.channels.youtube;
+  if (yt.enabled) channels.push({ title: 'YouTube', detail: `${yt.shortsCount} shorts  /  ${yt.landscapeCount} landscape videos`, quantity: 'ACTIVE', note: breakdown.youtubeLandscapeTierUnlocked ? 'VOLUME RATE' : breakdown.youtubeShortsCharged ? 'ADAPTATION FEE' : undefined });
 
-  if (channelRows.length > 0) {
-    y += 9;
-
-    sectionHeader(
-      doc,
-      '02',
-      'DISTRIBUTION CHANNEL ADD-ONS',
-      `${channelRows.length} ACTIVE CHANNEL${channelRows.length > 1 ? 'S' : ''}`,
-      y
-    );
-
-    y += 4;
-    hairline(doc, y);
-
-    const CH_ROW_H = 12.5;
-    channelRows.forEach((cr) => {
-      const titleY = y + 5.6;
-      const specY = y + 9.8;
-
-      style(doc, 'bold', 7.5, AMBER);
-      doc.text(cr.code, LEFT, titleY);
-
-      style(doc, 'bold', 8.5, WHITE);
-      doc.text(fit(doc, cr.title, TEXT_MAX_W), TEXT_X, titleY);
-
-      style(doc, 'normal', 6.8, MUTED);
-      doc.text(fit(doc, cr.specs, TEXT_MAX_W), TEXT_X, specY);
-
-      style(doc, 'bold', 8.5, WHITE);
-      doc.text(cr.qty, RIGHT, titleY, { align: 'right' });
-
-      if (cr.note) {
-        style(doc, 'bold', 5.8, AMBER);
-        doc.text(cr.note, RIGHT, specY, { align: 'right' });
+  const drawFlowSection = (number: string, title: string, rows: ScopeRow[], start: number) => {
+    if (start + 15 > CONTENT_BOTTOM) start = continuationPage();
+    let cursor = drawSection(doc, number, title, start);
+    for (const row of rows) {
+      if (cursor + 12 > CONTENT_BOTTOM) {
+        cursor = drawSection(doc, number, `${title} / CONTINUED`, continuationPage());
       }
+      cursor = drawRows(doc, [row], cursor);
+    }
+    return cursor;
+  };
 
-      y += CH_ROW_H;
-      hairline(doc, y);
-    });
+  let y = drawFlowSection('01', 'CORE DELIVERABLES', core, scopeY);
+  if (channels.length) {
+    y = drawFlowSection('02', 'DISTRIBUTION CHANNELS', channels, y + 9);
   }
 
-  // =========================================================================
-  // 5. SECTION 03 — INVESTMENT SUMMARY, closed by an amber total card that
-  //    echoes the elevated Gold package card on the Rates page.
-  // =========================================================================
-  const SUMMARY_BLOCK_H = 46;
-  if (y + SUMMARY_BLOCK_H > FOOTER_TOP - 6) {
-    drawFooter(doc);
-    doc.addPage('a4', 'portrait');
-    doc.setFillColor(CARBON[0], CARBON[1], CARBON[2]);
-    doc.rect(0, 0, PAGE_W, PAGE_H, 'F');
-    y = 24;
+  // Keep the investment block together if a full scope needs a second page.
+  if (y + 55 > FOOTER_Y - 8) {
+    y = continuationPage();
   } else {
     y += 10;
   }
+  y = drawSection(doc, channels.length ? '03' : '02', 'MONTHLY INVESTMENT', y);
+  style(doc, 'normal', 8, GREY);
+  doc.text('Monthly retainer, before VAT', LEFT, y + 7);
+  doc.text(`VAT (${formatTaxRate(breakdown.taxRate)})`, LEFT, y + 14);
+  amount(doc, `${formatETB(breakdown.estimatedNetTotal)} ETB`, RIGHT, y + 7, 95, 9, INK);
+  amount(doc, `${formatETB(breakdown.taxAmount)} ETB`, RIGHT, y + 14, 95, 9, INK);
+  doc.setFillColor(...INK);
+  doc.roundedRect(LEFT, y + 19, WIDTH, 17, 1.5, 1.5, 'F');
+  doc.setFillColor(...ORANGE);
+  doc.rect(LEFT, y + 19, 2, 17, 'F');
+  style(doc, 'bold', 7.5, WHITE);
+  caps(doc, 'TOTAL INCLUDING VAT', LEFT + 6, y + 29);
+  amount(doc, `${formatETB(breakdown.grandTotal)} ETB`, RIGHT - 5, y + 30, 90, 16, WHITE);
+  style(doc, 'normal', 7, GREY);
+  doc.text('Valid for 30 days from issuance. Production begins upon agreement and mobilization retainer.', LEFT, y + 42);
 
-  sectionHeader(doc, '03', 'MONTHLY INVESTMENT', null, y);
-
-  const volumeNote =
-    breakdown.videoTierUnlocked ||
-    breakdown.visualTierUnlocked ||
-    breakdown.storyTierUnlocked ||
-    breakdown.youtubeLandscapeTierUnlocked;
-  if (volumeNote) {
-    style(doc, 'normal', 6.5, MUTED);
-    doc.text('PROGRESSIVE VOLUME RATES APPLIED', RIGHT, y, { align: 'right' });
+  const pages = doc.getNumberOfPages();
+  for (let page = 1; page <= pages; page++) {
+    doc.setPage(page);
+    drawFooter(doc, page, pages);
   }
-
-  y += 4;
-  hairline(doc, y);
-
-  // Net
-  y += 8;
-  style(doc, 'normal', 8.8, MUTED);
-  doc.text('Monthly net retainer', LEFT, y);
-  style(doc, 'normal', 9.8, WHITE);
-  doc.text(`${formatETB(breakdown.estimatedNetTotal)} ETB`, RIGHT, y, { align: 'right' });
-
-  // VAT
-  y += 7.5;
-  style(doc, 'normal', 8.8, MUTED);
-  doc.text('Value added tax (15%)', LEFT, y);
-  style(doc, 'normal', 9.8, WHITE);
-  doc.text(`${formatETB(breakdown.taxAmount)} ETB`, RIGHT, y, { align: 'right' });
-
-  // Total card — amber block, black type (the Gold-card treatment)
-  y += 5;
-  const CARD_H = 13;
-  doc.setFillColor(AMBER[0], AMBER[1], AMBER[2]);
-  doc.roundedRect(LEFT, y, CONTENT_W, CARD_H, 1.6, 1.6, 'F');
-
-  style(doc, 'bold', 8, CARBON);
-  label(doc, 'TOTAL INC. VAT', LEFT + 4.5, y + 8.2, 0.5);
-  style(doc, 'bold', 17, CARBON);
-  doc.text(`${formatETB(breakdown.grandTotal)} ETB`, RIGHT - 4.5, y + 9.2, { align: 'right' });
-
-  y += CARD_H;
-
-  // =========================================================================
-  // 6. FOOTER
-  // =========================================================================
-  drawFooter(doc);
 
   if (options.save !== false) {
     const cleanClientName = (breakdown.clientName || 'Client').replace(/[^a-zA-Z0-9]/g, '_');
-    doc.save(`Mach10_Estimate_${cleanClientName}_${refNumber}.pdf`);
+    doc.save(`Mach10_Estimate_${cleanClientName}_${reference}.pdf`);
   }
-
   return doc;
 }

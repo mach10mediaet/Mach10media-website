@@ -10,6 +10,7 @@ interface CompactConfig {
   v: [number, number, number, number];
   p: [number, number, number, number];
   s: number;
+  st?: [number, number, number, number];
   ef: number;
   et: number;
   im: [number, number, number, number];
@@ -124,6 +125,14 @@ export function encodePricingConfig(config: PricingConfig): string {
       config.visualTiers.tier4,
     ],
     s: config.storyRateRatio,
+    ...(config.storyTiersOverride && {
+      st: [
+        config.storyTiersOverride.tier1,
+        config.storyTiersOverride.tier2,
+        config.storyTiersOverride.tier3,
+        config.storyTiersOverride.tier4,
+      ],
+    }),
     ef: config.engagementFee,
     et: config.engagementThreshold,
     im: [
@@ -195,6 +204,14 @@ export function decodePricingConfig(token: string): PricingConfig | null {
         tier4: num(compact.p[3], DEFAULT_PRICING_CONFIG.visualTiers.tier4),
       },
       storyRateRatio: num(compact.s, DEFAULT_PRICING_CONFIG.storyRateRatio),
+      ...(compact.st && {
+        storyTiersOverride: {
+          tier1: num(compact.st[0], Math.round(DEFAULT_PRICING_CONFIG.visualTiers.tier1 * DEFAULT_PRICING_CONFIG.storyRateRatio)),
+          tier2: num(compact.st[1], Math.round(DEFAULT_PRICING_CONFIG.visualTiers.tier2 * DEFAULT_PRICING_CONFIG.storyRateRatio)),
+          tier3: num(compact.st[2], Math.round(DEFAULT_PRICING_CONFIG.visualTiers.tier3 * DEFAULT_PRICING_CONFIG.storyRateRatio)),
+          tier4: num(compact.st[3], Math.round(DEFAULT_PRICING_CONFIG.visualTiers.tier4 * DEFAULT_PRICING_CONFIG.storyRateRatio)),
+        },
+      }),
       engagementFee: num(compact.ef, DEFAULT_PRICING_CONFIG.engagementFee),
       engagementThreshold: num(compact.et, DEFAULT_PRICING_CONFIG.engagementThreshold),
       industryMultipliers: {

@@ -118,6 +118,7 @@ export interface CalculationBreakdown {
   isEngagementWaived: boolean;
   engagementReportIncluded: boolean;
   estimatedNetTotal: number;
+  taxRate: number;
   taxAmount: number;
   grandTotal: number;
   activePreset: PresetKey;

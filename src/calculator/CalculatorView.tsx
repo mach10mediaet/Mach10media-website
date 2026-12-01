@@ -244,6 +244,7 @@ export default function CalculatorView() {
                 storyTierUnlocked={breakdown.storyTierUnlocked}
                 totalPosts={breakdown.totalPosts}
                 isEngagementWaived={breakdown.isEngagementWaived}
+                engagementThreshold={pricingConfig.engagementThreshold}
               />
 
               <ChannelsSection

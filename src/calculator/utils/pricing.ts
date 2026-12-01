@@ -199,6 +199,7 @@ export function calculateScope(
     isEngagementWaived,
     engagementReportIncluded: engagementReport,
     estimatedNetTotal,
+    taxRate: config.taxRate,
     taxAmount,
     grandTotal,
     activePreset: state.activePreset,
@@ -221,4 +222,8 @@ export function calculateScope(
 
 export function formatETB(amount: number): string {
   return amount.toLocaleString('en-US');
+}
+
+export function formatTaxRate(rate: number): string {
+  return `${Number((rate * 100).toFixed(4))}%`;
 }

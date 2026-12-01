@@ -355,7 +355,7 @@ export default function RatesAdmin({ onNotice }: RatesAdminProps) {
                   onChange={(e) =>
                     setForm((prev) => ({
                       ...prev,
-                      storyRateRatio: parseFloat(e.target.value) || 0.5,
+                      storyRateRatio: Number.isNaN(e.target.valueAsNumber) ? 0 : e.target.valueAsNumber,
                     }))
                   }
                   className="w-24 rounded-xl border border-white/12 bg-[#060606] px-3 py-2 text-right font-mono text-sm font-medium text-white tabular-nums focus:border-[#F9A136] focus:outline-none"
@@ -570,7 +570,7 @@ export default function RatesAdmin({ onNotice }: RatesAdminProps) {
                 onChange={(e) =>
                   setForm((prev) => ({
                     ...prev,
-                    taxRate: parseFloat(e.target.value) || 0.15,
+                    taxRate: Number.isNaN(e.target.valueAsNumber) ? 0 : e.target.valueAsNumber,
                   }))
                 }
                 className="w-full bg-transparent font-mono text-lg font-medium text-white tabular-nums focus:outline-none"
