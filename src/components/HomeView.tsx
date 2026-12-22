@@ -5,6 +5,8 @@ import { Project, ActiveView, ClientLogo } from '../types';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useSiteSetting } from '../hooks/useSiteSetting';
+import { useHolidaySetting, useHolidayOfferActive } from '../calculator/utils/holidayOffer';
+import { HOLIDAY_DISCOUNT, HOLIDAY_DEADLINE_LABEL } from '../calculator/utils/holidayCampaign';
 
 // Streamed from /public with CDN caching instead of shipping inside the bundle
 // v2 = letterbox bars cropped out of the source reel so object-fit: cover can
@@ -23,6 +25,8 @@ interface HomeViewProps {
 }
 
 export default function HomeView({ projects, onNavigateToProject, onNavigate }: HomeViewProps) {
+  const holidayOffer = useHolidaySetting('holiday_offer');
+  const holidayOfferActive = useHolidayOfferActive(holidayOffer.enabled);
   const [activeServiceHover, setActiveServiceHover] = useState<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isMuted, setIsMuted] = useState(true);
@@ -267,6 +271,18 @@ Our work is built around clean execution, intentional design, and content that f
                 <span>Inquire Project</span>
                 <ArrowUpRight className="ml-2 h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </button>
+              {holidayOfferActive && (
+                <button
+                  type="button"
+                  onClick={() => { onNavigate('calculator'); window.scrollTo({ top: 0, behavior: 'instant' }); }}
+                  aria-label={`${HOLIDAY_DISCOUNT * 100}% off the first month when you sign a project contract by ${HOLIDAY_DEADLINE_LABEL}. View rates.`}
+                  className="holiday-offer-link relative inline-flex items-center gap-2 overflow-hidden rounded-full border border-[#F9A136]/40 bg-[#17120c]/90 px-4 py-3 font-mono text-xs uppercase text-white transition-colors hover:border-[#F9A136] hover:bg-[#24190e] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#F9A136]"
+                >
+                  <span className="font-semibold text-[#F9A136]">{HOLIDAY_DISCOUNT * 100}% off</span>
+                  <span>first month</span>
+                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
             </div>
 
             {/* Scroll indicators */}
