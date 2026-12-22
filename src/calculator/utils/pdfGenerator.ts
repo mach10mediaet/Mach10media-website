@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import type { CalculationBreakdown, IndustryScaleKey, VideoStyleKey } from '../types';
 import { formatETB, formatTaxRate } from './pricing';
+import { HOLIDAY_DISCOUNT } from './holidayCampaign';
 import ethiopicFontUrl from '../assets/AbyssinicaSIL-R.ttf?url';
 
 const SCALE_LABELS: Record<IndustryScaleKey, string> = {
@@ -123,7 +124,7 @@ function drawFooter(doc: jsPDF, page: number, pageCount: number) {
 
 export async function generateQuotePDF(
   breakdown: CalculationBreakdown,
-  options: { logoDataUrl?: string | null; save?: boolean; fontData?: Uint8Array } = {}
+  options: { logoDataUrl?: string | null; save?: boolean; fontData?: Uint8Array; holidayOffer?: boolean } = {}
 ): Promise<jsPDF> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const now = new Date();
@@ -248,26 +249,44 @@ export async function generateQuotePDF(
   }
 
   // Keep the investment block together if a full scope needs a second page.
-  if (y + 55 > FOOTER_Y - 8) {
+  if (y + (options.holidayOffer ? 82 : 55) > FOOTER_Y - 8) {
     y = continuationPage();
   } else {
     y += 10;
   }
   y = drawSection(doc, channels.length ? '03' : '02', 'MONTHLY INVESTMENT', y);
+  const discountedNet = breakdown.estimatedNetTotal * (options.holidayOffer ? 1 - HOLIDAY_DISCOUNT : 1);
+  const discountedTax = breakdown.taxAmount * (options.holidayOffer ? 1 - HOLIDAY_DISCOUNT : 1);
+  const discountedTotal = breakdown.grandTotal * (options.holidayOffer ? 1 - HOLIDAY_DISCOUNT : 1);
   style(doc, 'normal', 8, GREY);
-  doc.text('Monthly retainer, before VAT', LEFT, y + 7);
+  if (options.holidayOffer) {
+    doc.text('Regular monthly retainer, before VAT', LEFT, y + 7);
+    amount(doc, `${formatETB(breakdown.estimatedNetTotal)} ETB`, RIGHT, y + 7, 95, 9, INK);
+    style(doc, 'normal', 8, GREY);
+    doc.text('First month saving (30%), before VAT', LEFT, y + 14);
+    amount(doc, `-${formatETB(breakdown.estimatedNetTotal * HOLIDAY_DISCOUNT)} ETB`, RIGHT, y + 14, 95, 9, INK);
+    y += 14;
+  }
+  style(doc, 'normal', 8, GREY);
+  doc.text(options.holidayOffer ? 'First month retainer, before VAT' : 'Monthly retainer, before VAT', LEFT, y + 7);
   doc.text(`VAT (${formatTaxRate(breakdown.taxRate)})`, LEFT, y + 14);
-  amount(doc, `${formatETB(breakdown.estimatedNetTotal)} ETB`, RIGHT, y + 7, 95, 9, INK);
-  amount(doc, `${formatETB(breakdown.taxAmount)} ETB`, RIGHT, y + 14, 95, 9, INK);
+  amount(doc, `${formatETB(discountedNet)} ETB`, RIGHT, y + 7, 95, 9, INK);
+  amount(doc, `${formatETB(discountedTax)} ETB`, RIGHT, y + 14, 95, 9, INK);
   doc.setFillColor(...INK);
   doc.roundedRect(LEFT, y + 19, WIDTH, 17, 1.5, 1.5, 'F');
   doc.setFillColor(...ORANGE);
   doc.rect(LEFT, y + 19, 2, 17, 'F');
   style(doc, 'bold', 7.5, WHITE);
-  caps(doc, 'TOTAL INCLUDING VAT', LEFT + 6, y + 29);
-  amount(doc, `${formatETB(breakdown.grandTotal)} ETB`, RIGHT - 5, y + 30, 90, 16, WHITE);
+  caps(doc, options.holidayOffer ? 'FIRST MONTH INCLUDING VAT' : 'TOTAL INCLUDING VAT', LEFT + 6, y + 29);
+  amount(doc, `${formatETB(discountedTotal)} ETB`, RIGHT - 5, y + 30, 90, 16, WHITE);
   style(doc, 'normal', 7, GREY);
-  doc.text('Valid for 30 days from issuance. Production begins upon agreement and mobilization retainer.', LEFT, y + 42);
+  if (options.holidayOffer) {
+    doc.text('Holiday discount requires a signed project contract by Jan 1, 2027, 11:59 p.m. Eastern.', LEFT, y + 42);
+    doc.text(`After the first month: ${formatETB(breakdown.grandTotal)} ETB per month including VAT.`, LEFT, y + 46);
+    doc.text('Final discount is applied in the quote and contract.', LEFT, y + 50);
+  } else {
+    doc.text('Valid for 30 days from issuance. Production begins upon agreement and mobilization retainer.', LEFT, y + 42);
+  }
 
   const pages = doc.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {

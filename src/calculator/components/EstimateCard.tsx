@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import type { CalculationBreakdown, VideoStyleKey } from '../types';
 import { formatETB, formatTaxRate, isLinkedVideoStyle } from '../utils/pricing';
-import { ArrowUpRight, Check } from 'lucide-react';
+import { HOLIDAY_DEADLINE_LABEL, HOLIDAY_DISCOUNT } from '../utils/holidayCampaign';
+import { Download, Check } from 'lucide-react';
 import {
   INDUSTRY_OPTIONS,
   LINKED_VIDEO_STYLE_PAIRS,
@@ -17,6 +18,7 @@ function resolveStyleBadge(style: VideoStyleKey): string {
 
 interface EstimateCardProps {
   breakdown: CalculationBreakdown;
+  holidayOffer: boolean;
 }
 
 function summarizeX(x: CalculationBreakdown['channels']['x']): string {
@@ -48,7 +50,7 @@ function summarizeYouTube(yt: CalculationBreakdown['channels']['youtube']): stri
 
 /* The estimate reveal — shown only after the client finishes the scope form and
    presses "Show My Estimate". Static, centered card on every breakpoint. */
-export const EstimateCard: React.FC<EstimateCardProps> = ({ breakdown }) => {
+export const EstimateCard: React.FC<EstimateCardProps> = ({ breakdown, holidayOffer }) => {
   const [isExporting, setIsExporting] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
 
@@ -57,7 +59,7 @@ export const EstimateCard: React.FC<EstimateCardProps> = ({ breakdown }) => {
       setIsExporting(true);
       // Lazy-loaded so the jsPDF bundle stays out of the calculator page chunk
       const { generateQuotePDF } = await import('../utils/pdfGenerator');
-      await generateQuotePDF(breakdown);
+      await generateQuotePDF(breakdown, { holidayOffer });
       setDownloadSuccess(true);
       setTimeout(() => setDownloadSuccess(false), 3000);
     } catch (err) {
@@ -67,27 +69,11 @@ export const EstimateCard: React.FC<EstimateCardProps> = ({ breakdown }) => {
     }
   };
 
-  const baseSuiteLabel =
-    breakdown.activePreset === 'custom'
-      ? 'CUSTOM SCOPE'
-      : `${breakdown.activePreset.toUpperCase()} SUITE`;
-
-  const tierBadgeLabel =
-    breakdown.activeChannelsCount > 0
-      ? `${baseSuiteLabel} · +${breakdown.activeChannelsCount} CH`
-      : baseSuiteLabel;
-
-  const suiteTextColor =
-    breakdown.activePreset === 'bronze'
-      ? 'text-[#D98A4E]'
-      : breakdown.activePreset === 'silver'
-      ? 'text-[#E2E8F0]'
-      : 'text-[#f2f2f2]';
-
   const industryLabel =
     INDUSTRY_OPTIONS.find((i) => i.key === breakdown.industryScale)?.badge || 'Standard';
   const styleLabel = resolveStyleBadge(breakdown.videoStyle);
   const { videoStyleSplit } = breakdown;
+  const rateFactor = holidayOffer ? 1 - HOLIDAY_DISCOUNT : 1;
 
   const activeCoreItems: { label: string; subLabel?: string; qty: number; unit: string }[] = [
     {
@@ -125,54 +111,68 @@ export const EstimateCard: React.FC<EstimateCardProps> = ({ breakdown }) => {
   }
 
   return (
-    <div className="rounded-2xl border border-white/5 bg-[#0c0c0c]/50 p-6 sm:p-8">
-      <div className="flex items-center justify-between pb-4">
-        <span className={`font-mono text-[11px] tracking-[0.2em] ${suiteTextColor} uppercase`}>
-          {tierBadgeLabel}
-        </span>
-
-        <span className="font-mono text-[10px] tracking-[0.16em] text-[#8c8c8c] uppercase">
-          {breakdown.totalPosts} Core Posts
-        </span>
-      </div>
-
-      {/* Client & Profile Meta */}
-      <div className="flex items-center justify-between py-3 font-mono text-[10px] tracking-[0.14em] uppercase">
-        <span className="text-[#a3a3a3]">
-          {breakdown.clientName ? breakdown.clientName.slice(0, 24) : 'Client Quote'}
-        </span>
-        <span className="text-[#7a7a7a]">
+    <div className="rounded-xl border border-white/10 bg-[#0c0c0c]/50 p-4 sm:p-8">
+      <header className="pb-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 className="text-xl font-medium tracking-tight text-white [overflow-wrap:anywhere]">
+            {breakdown.clientName || 'Project estimate'}
+          </h2>
+          <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-neutral-300">
+            {breakdown.activePreset === 'custom' ? 'Custom scope' : `${breakdown.activePreset} suite`}
+          </span>
+        </div>
+        <p className="mt-1 text-xs text-neutral-400">
           {industryLabel} · {styleLabel}
-        </span>
-      </div>
+        </p>
+      </header>
 
-      {/* Investment Net Display */}
-      <div className="py-5">
-        <div className="mb-1.5 font-mono text-[10px] tracking-[0.2em] text-[#8c8c8c] uppercase">
-          Monthly Retainer (Net)
-        </div>
-
-        <div className="flex items-baseline gap-2 flex-wrap">
-          <span className="font-sans text-4xl font-light tracking-tight text-white tabular-nums sm:text-5xl">
-            {formatETB(breakdown.estimatedNetTotal)}
-          </span>
-          <span className="font-mono text-xs font-medium tracking-[0.2em] text-[#F9A136] uppercase">
-            ETB
-          </span>
-        </div>
-
-        <div className="mt-4 flex items-center justify-between font-mono text-[11px] tracking-[0.12em]">
-          <span className="text-[#8c8c8c] uppercase">Total Inc. {formatTaxRate(breakdown.taxRate)} VAT</span>
-          <span className="font-medium text-white tabular-nums">
-            {formatETB(breakdown.grandTotal)} ETB
-          </span>
-        </div>
-      </div>
+      <section aria-label="Retainer estimate" className="my-4 border-y border-white/10 py-6">
+        <dl className="space-y-2.5 text-[13px] text-neutral-400 tabular-nums sm:text-sm">
+          {holidayOffer && (
+            <>
+              <div className="flex items-baseline justify-between gap-3">
+                <dt>Monthly rate</dt>
+                <dd className="shrink-0">{formatETB(breakdown.estimatedNetTotal)} ETB</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3 text-[#e5c78e]">
+                <dt>{HOLIDAY_DISCOUNT * 100}% off the first month</dt>
+                <dd className="shrink-0">−{formatETB(breakdown.estimatedNetTotal * HOLIDAY_DISCOUNT)} ETB</dd>
+              </div>
+            </>
+          )}
+          <div className="flex items-baseline justify-between gap-3">
+            <dt>{holidayOffer ? 'Subtotal' : 'Monthly rate'}</dt>
+            <dd className="shrink-0">{formatETB(breakdown.estimatedNetTotal * rateFactor)} ETB</dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-3">
+            <dt>VAT ({formatTaxRate(breakdown.taxRate)})</dt>
+            <dd className="shrink-0">{formatETB(breakdown.taxAmount * rateFactor)} ETB</dd>
+          </div>
+          <div className="mt-5 flex items-baseline justify-between gap-3 border-t border-white/10 pt-4 text-white">
+            <dt className="font-medium">{holidayOffer ? 'First month total' : 'Monthly total'}</dt>
+            <dd className="shrink-0 text-xl tracking-tight min-[360px]:text-2xl sm:text-3xl">
+              {formatETB(breakdown.grandTotal * rateFactor)} <span className="text-sm tracking-normal">ETB</span>
+            </dd>
+          </div>
+          {holidayOffer && (
+            <div className="flex items-baseline justify-between gap-3 text-neutral-300">
+              <dt>From month 2 <span className="whitespace-nowrap">(incl. VAT)</span></dt>
+              <dd className="shrink-0">{formatETB(breakdown.grandTotal)} ETB</dd>
+            </div>
+          )}
+        </dl>
+        {holidayOffer && (
+          <p className="mt-5 text-xs leading-relaxed text-neutral-400">
+            Sign your contract by <span className="inline-block">{HOLIDAY_DEADLINE_LABEL}.</span>
+          </p>
+        )}
+      </section>
 
       {/* Active Scope Breakdown */}
-      <div className="py-4 space-y-2">
-        <div className="font-mono text-[10px] tracking-[0.2em] text-[#8c8c8c] uppercase mb-2">
-          Included Scope
+      <div className="pt-2">
+        <div className="mb-4 flex justify-between font-mono text-[11px] tracking-[0.12em] text-neutral-400 uppercase">
+          <h3>Included scope</h3>
+          <span>{breakdown.totalPosts} core posts</span>
         </div>
 
         <dl className="space-y-2">
@@ -186,7 +186,7 @@ export const EstimateCard: React.FC<EstimateCardProps> = ({ breakdown }) => {
                   </p>
                 )}
               </div>
-              <dd className="shrink-0 font-mono text-[11px] tracking-[0.12em] text-white tabular-nums uppercase">
+              <dd className="shrink-0 text-neutral-200 tabular-nums">
                 {item.qty} {item.unit}
               </dd>
             </div>
@@ -195,7 +195,7 @@ export const EstimateCard: React.FC<EstimateCardProps> = ({ breakdown }) => {
           {breakdown.engagementReportIncluded && (
             <div className="flex items-center justify-between text-xs">
               <dt className="font-light text-[#e5e5e5]">Monthly Analytics Report</dt>
-              <dd className="font-mono text-[10px] tracking-[0.16em] text-[#F9A136] uppercase">
+              <dd className="text-neutral-200">
                 {breakdown.isEngagementWaived ? 'Free' : 'Included'}
               </dd>
             </div>
@@ -209,14 +209,15 @@ export const EstimateCard: React.FC<EstimateCardProps> = ({ breakdown }) => {
         {/* Channel Add-ons Group */}
         {activeChannelRows.length > 0 && (
           <div className="mt-3 pt-3">
-            <div className="font-mono text-[10px] tracking-[0.2em] text-[#F9A136] uppercase mb-2">
-              Extra Channels
+            <div className="mb-4 flex justify-between font-mono text-[11px] tracking-[0.12em] text-neutral-400 uppercase">
+              <h3>Extra channels</h3>
+              <span>{breakdown.activeChannelsCount}</span>
             </div>
             <dl className="space-y-1.5">
               {activeChannelRows.map((row) => (
                 <div key={row.label} className="flex items-center justify-between gap-3 text-xs">
                   <dt className="font-light text-[#e5e5e5]">{row.label}</dt>
-                  <dd className="font-mono text-[10px] tracking-[0.12em] text-white uppercase text-right tabular-nums">
+                  <dd className="text-right text-neutral-200 tabular-nums">
                     {row.summary}
                   </dd>
                 </div>
@@ -226,27 +227,24 @@ export const EstimateCard: React.FC<EstimateCardProps> = ({ breakdown }) => {
         )}
       </div>
 
-      <div className="mt-5 border-t border-white/5 pt-4">
+      <div className="mt-7">
         <button
           type="button"
           onClick={handleDownloadPDF}
           disabled={isExporting}
-          className="group flex w-full items-center justify-center gap-2 rounded-full bg-white py-3.5 font-mono text-[11px] font-bold tracking-[0.16em] text-[#080808] uppercase shadow-[0_10px_30px_rgba(255,255,255,0.12)] transition-all duration-500 hover:scale-[1.015] hover:bg-[#F9A136] disabled:pointer-events-none disabled:opacity-60 cursor-pointer"
+          className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-[#f2f2f2] py-3 text-sm font-medium text-[#080808] transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white disabled:opacity-60"
         >
           <span>
             {isExporting
               ? 'Preparing PDF...'
               : downloadSuccess
-              ? 'Estimate Downloaded'
-              : 'Download Estimate PDF'}
+              ? 'Estimate downloaded'
+              : 'Download estimate (PDF)'}
           </span>
           {downloadSuccess ? (
             <Check className="h-4 w-4" aria-hidden="true" />
           ) : (
-            <ArrowUpRight
-              className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-              aria-hidden="true"
-            />
+            <Download className="h-4 w-4" aria-hidden="true" />
           )}
         </button>
       </div>

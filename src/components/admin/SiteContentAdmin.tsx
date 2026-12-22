@@ -3,6 +3,8 @@ import { Plus, Trash2, Quote as QuoteIcon, Image as ImageIcon, Settings2, Pencil
 import { addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { ClientLogo, Testimonial } from '../../types';
 import { db } from '../../firebase';
+import { useHolidaySetting } from '../../calculator/utils/holidayOffer';
+import { isHolidayOfferActive, type HolidaySetting } from '../../calculator/utils/holidayCampaign';
 import { ConfirmDialog, EmptyState, FieldLabel, inputClass, SectionHeader } from '../worklog/shared';
 
 interface SiteContentAdminProps {
@@ -15,6 +17,8 @@ type EditingState =
   | null;
 
 export default function SiteContentAdmin({ onNotice }: SiteContentAdminProps) {
+  const holidayTheme = useHolidaySetting('holiday_theme');
+  const holidayOffer = useHolidaySetting('holiday_offer');
   const [testimonials, setTestimonials] = useState<Testimonial[]>([]);
   const [clientLogos, setClientLogos] = useState<ClientLogo[]>([]);
   const [bookingUrl, setBookingUrl] = useState('');
@@ -159,6 +163,11 @@ export default function SiteContentAdmin({ onNotice }: SiteContentAdminProps) {
       await setDoc(doc(db, 'site_settings', key), { value: value.trim(), updatedAt: serverTimestamp() });
     }, 'Setting saved — live on the site immediately.');
 
+  const toggleHoliday = (key: HolidaySetting, enabled: boolean) =>
+    guard(async () => {
+      await setDoc(doc(db, 'site_settings', key), { value: String(enabled), updatedAt: serverTimestamp() });
+    }, 'Holiday setting saved.');
+
   return (
     <section className="space-y-6">
       <SectionHeader title="Site Content" subtitle="Testimonials, client logos, and embed slots shown on the public site" />
@@ -168,6 +177,24 @@ export default function SiteContentAdmin({ onNotice }: SiteContentAdminProps) {
           {error}
         </div>
       )}
+
+      <div className="rounded-lg border border-white/5 bg-[#090909]/60 p-6 space-y-4">
+        <div className="border-b border-white/5 pb-4">
+          <h2 className="font-sans text-sm font-semibold text-white">Holiday campaign</h2>
+          <p className="mt-1 text-xs text-neutral-400">Rates page only. The 30% first-month offer expires January 1, 2027 at 11:59 p.m. Eastern.</p>
+        </div>
+        {([['holiday_theme', 'Holiday theme', holidayTheme], ['holiday_offer', '30% holiday offer', holidayOffer]] as const).map(([key, label, setting]) => (
+          <div key={key} className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm text-neutral-200">{label}</p>
+              <p className="text-xs text-neutral-500">{setting.error ? 'Unable to load setting.' : !setting.loaded ? 'Loading…' : key === 'holiday_offer' && setting.enabled && !isHolidayOfferActive(true) ? 'Expired — no longer shown.' : setting.enabled ? 'Enabled' : 'Disabled'}</p>
+            </div>
+            <button type="button" role="switch" aria-label={label} aria-checked={setting.enabled} disabled={isBusy || !setting.loaded || setting.error} onClick={() => toggleHoliday(key, !setting.enabled)} className={`rounded-full border px-4 py-2 font-mono text-[10px] uppercase tracking-wider disabled:opacity-40 ${setting.enabled ? 'border-emerald-500/40 text-emerald-300' : 'border-white/15 text-neutral-400'}`}>
+              {setting.enabled ? 'On' : 'Off'}
+            </button>
+          </div>
+        ))}
+      </div>
 
       {/* Testimonials */}
       <div className="rounded-lg border border-white/5 bg-[#090909]/60 p-6 space-y-5">

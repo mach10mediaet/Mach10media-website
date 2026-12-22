@@ -9,6 +9,8 @@ import { DiscoverySection } from './components/DiscoverySection';
 import { PresetsSection } from './components/PresetsSection';
 import { DeliverablesSection } from './components/DeliverablesSection';
 import { ChannelsSection } from './components/ChannelsSection';
+import { useHolidaySetting, useHolidayOfferActive } from './utils/holidayOffer';
+import { HOLIDAY_DEADLINE_LABEL } from './utils/holidayCampaign';
 import { EstimateCard } from './components/EstimateCard';
 
 const INITIAL_DELIVERABLES: DeliverablesState = {
@@ -26,6 +28,9 @@ const INITIAL_DELIVERABLES: DeliverablesState = {
 
 export default function CalculatorView() {
   const { config: pricingConfig } = usePricingConfig();
+  const theme = useHolidaySetting('holiday_theme');
+  const offer = useHolidaySetting('holiday_offer');
+  const offerActive = useHolidayOfferActive(offer.enabled);
 
   const [deliverables, setDeliverables] = useState<DeliverablesState>(INITIAL_DELIVERABLES);
   const [nameError, setNameError] = useState<string | null>(null);
@@ -184,6 +189,22 @@ export default function CalculatorView() {
   return (
     <div className="relative min-h-screen bg-transparent text-[#f2f2f2] selection:bg-white selection:text-black antialiased px-6 pt-36 pb-36 md:px-12 lg:pb-24">
       <div className="mx-auto w-full max-w-5xl">
+        {theme.enabled && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-24 h-80 bg-[radial-gradient(ellipse_at_top,rgba(110,44,38,0.18),transparent_65%)]" />
+        )}
+        {theme.enabled && <p className="relative mb-5 font-mono text-[10px] uppercase tracking-[0.3em] text-[#d8bc8b]">✦ &nbsp; Christmas &amp; New Year &nbsp; ✦</p>}
+        {offerActive && (
+          <aside aria-label="Holiday offer" className="relative mb-10 overflow-hidden rounded-xl border border-[#b89a69]/30 bg-gradient-to-r from-[#281816] via-[#191514] to-[#131a17] px-6 py-6 sm:px-8">
+            {theme.enabled && (
+              <div className="holiday-snow" aria-hidden="true">
+                {Array.from({ length: 16 }, (_, index) => <span key={index} />)}
+              </div>
+            )}
+            <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-[#ddc594]">Christmas &amp; New Year offer</p>
+            <p className="mt-3 font-sans text-2xl font-light tracking-tight text-white sm:text-3xl">Get <strong className="font-semibold text-[#e5c78e]">30% off</strong> your first month.</p>
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-neutral-300">Applicable only until {HOLIDAY_DEADLINE_LABEL}.</p>
+          </aside>
+        )}
         {/* Page header — matches the studio-wide page hero pattern */}
         <div className="mb-16 border-b border-white/5 pb-10">
           <div className="mb-4 flex items-center justify-between gap-6">
@@ -301,7 +322,7 @@ export default function CalculatorView() {
               transition={{ duration: 0.3, ease: 'easeOut' }}
             >
               <div className="mx-auto max-w-2xl">
-                <EstimateCard breakdown={breakdown} />
+                <EstimateCard breakdown={breakdown} holidayOffer={offerActive} />
                 <button
                   type="button"
                   onClick={backToScope}

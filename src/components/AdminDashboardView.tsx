@@ -49,7 +49,9 @@ import {
   UserCog,
   Briefcase,
   PenSquare,
-  Calculator
+  Calculator,
+  ArrowUp,
+  ArrowDown
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import TimerView from './worklog/TimerView';
@@ -62,6 +64,8 @@ import TeamAdmin from './worklog/TeamAdmin';
 import CategoriesAdmin from './worklog/CategoriesAdmin';
 import SiteContentAdmin from './admin/SiteContentAdmin';
 import RatesAdmin from '../calculator/RatesAdmin';
+import { saveWorkOrder } from '../hooks/useWorkOrder';
+import { sortWorkProjects } from '../utils/workOrder';
 
 interface AdminDashboardViewProps {
   projects: Project[];
@@ -73,6 +77,7 @@ interface AdminDashboardViewProps {
   onLogOut: () => void;
   diagnosticEvents: AppDiagnosticEvent[];
   projectsError: string | null;
+  workOrder: { ids: string[]; loaded: boolean; error: string | null };
   memberProfile: MemberProfile;
 }
 
@@ -131,6 +136,7 @@ export default function AdminDashboardView({
   onLogOut,
   diagnosticEvents,
   projectsError,
+  workOrder,
   memberProfile
 }: AdminDashboardViewProps) {
   const isWorklogAdmin = memberProfile.role === 'admin';
@@ -824,6 +830,28 @@ export default function AdminDashboardView({
 
   // Cloud state trackers for button loader
   const [savingLoading, setSavingLoading] = useState(false);
+  const [orderingBusy, setOrderingBusy] = useState(false);
+  const [orderingError, setOrderingError] = useState<string | null>(null);
+  const orderedWorks = sortWorkProjects(projects.filter((project) => project.publishState !== 'draft' && !project.archived), workOrder.ids);
+  const moveWork = async (index: number, direction: -1 | 1) => {
+    const next = [...orderedWorks];
+    const target = index + direction;
+    if (target < 0 || target >= next.length) return;
+    [next[index], next[target]] = [next[target], next[index]];
+    const visibleIds = next.map((project) => project.id);
+    const currentIds = new Set(projects.map((project) => project.id));
+    const retainedIds = workOrder.ids.filter((id) => currentIds.has(id) && !visibleIds.includes(id));
+    setOrderingBusy(true);
+    setOrderingError(null);
+    try {
+      await saveWorkOrder([...visibleIds, ...retainedIds]);
+      setSaveConfirmation('Work order saved.');
+    } catch (error) {
+      setOrderingError(error instanceof Error ? error.message : 'Could not save the work order.');
+    } finally {
+      setOrderingBusy(false);
+    }
+  };
   const [saveConfirmation, setSaveConfirmation] = useState<string | null>(null);
   const [projectActionConfirmation, setProjectActionConfirmation] = useState<{
     project: Project;
@@ -1737,7 +1765,7 @@ export default function AdminDashboardView({
                             : 'border-white/20 bg-black/50'
                         }`}
                       >
-                        <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-transform ${publishState === 'published' ? 'translate-x-6' : 'translate-x-1'}`} />
+                        <span className={`absolute left-[3px] top-[3px] h-5 w-5 rounded-full bg-white shadow transition-transform ${publishState === 'published' ? 'translate-x-5' : 'translate-x-0'}`} />
                       </button>
                     </div>
                   </div>
@@ -1767,7 +1795,7 @@ export default function AdminDashboardView({
                             : 'border-white/20 bg-black/50'
                         }`}
                       >
-                        <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-transform ${isFeatured ? 'translate-x-6' : 'translate-x-1'}`} />
+                        <span className={`absolute left-[3px] top-[3px] h-5 w-5 rounded-full bg-white shadow transition-transform ${isFeatured ? 'translate-x-5' : 'translate-x-0'}`} />
                       </button>
                     </div>
                   </div>
@@ -1918,68 +1946,92 @@ export default function AdminDashboardView({
                 </button>
               </div>
 
-              {/* Search Utility */}
-              <div className="relative flex items-center bg-[#090909] border border-white/5 p-1 rounded">
-                <Search className="absolute left-3.5 h-4 w-4 text-neutral-500" />
-                <input
-                  type="text"
-                  placeholder="Query exhibit roster by client or title..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-transparent pl-10 pr-4 py-2 text-xs focus:outline-none text-white font-mono"
-                  id="admin-search-input"
-                />
-              </div>
+              <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,19rem)]">
+                <div className="min-w-0 space-y-4">
+                {/* Search Utility */}
+                <div className="relative flex items-center bg-[#090909] border border-white/5 p-1 rounded">
+                  <Search className="absolute left-3.5 h-4 w-4 text-neutral-500" />
+                  <input
+                    type="text"
+                    placeholder="Query exhibit roster by client or title..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full bg-transparent pl-10 pr-4 py-2 text-xs focus:outline-none text-white font-mono"
+                    id="admin-search-input"
+                  />
+                </div>
 
-              {/* Roster Grid */}
-              <div className="grid gap-4 sm:grid-cols-2">
-                {filteredExhibits.map((proj) => (
-                  <div key={proj.id} className="border border-white/5 bg-[#090909]/60 p-4 rounded-lg flex gap-4 items-center">
-                    <img 
-                      src={proj.heroImage} 
-                      alt={proj.title} 
-                      referrerPolicy="no-referrer"
-                      className="h-14 w-14 object-cover border border-white/10 shrink-0" 
-                    />
-                    <div className="w-full min-w-0">
-                      <p className="font-mono text-[8.5px] uppercase tracking-wider text-neutral-500">{proj.client}</p>
-                      <h4 className="font-sans text-sm font-semibold text-white truncate">{proj.title}</h4>
-                      <p className="font-sans text-xs text-[#a3a3a3] mt-1 pr-4 truncate italic">"{proj.tagline}"</p>
-                    </div>
+                {/* Roster Grid */}
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2">
+                  {filteredExhibits.map((proj) => (
+                    <div key={proj.id} className="border border-white/5 bg-[#090909]/60 p-4 rounded-lg flex gap-4 items-center">
+                      <img
+                        src={proj.heroImage}
+                        alt={proj.title}
+                        referrerPolicy="no-referrer"
+                        className="h-14 w-14 object-cover border border-white/10 shrink-0"
+                      />
+                      <div className="w-full min-w-0">
+                        <p className="font-mono text-[8.5px] uppercase tracking-wider text-neutral-500">{proj.client}</p>
+                        <h4 className="font-sans text-sm font-semibold text-white truncate">{proj.title}</h4>
+                        <p className="font-sans text-xs text-[#a3a3a3] mt-1 pr-4 truncate italic">"{proj.tagline}"</p>
+                      </div>
 
-                    {/* Manage keys action */}
-                    <div className="flex gap-1.5 shrink-0">
-                      <button
-                        onClick={() => handleOpenEdit(proj)}
-                        className="flex h-8 w-8 items-center justify-center border border-white/5 bg-transparent text-neutral-400 hover:border-white/20 hover:text-white"
-                        title="Edit Project"
-                        id={`edit-btn-${proj.id}`}
-                      >
-                        <Edit3 className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteProject(proj, !Boolean(proj.archived))}
-                        className="flex h-8 w-8 items-center justify-center border border-white/5 bg-transparent text-neutral-400 hover:border-red-500/20 hover:text-red-400"
-                        title={proj.archived ? 'Restore Project' : 'Archive Project'}
-                        id={`delete-btn-${proj.id}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                      {proj.archived && (
+                      {/* Manage keys action */}
+                      <div className="flex gap-1.5 shrink-0">
                         <button
-                          onClick={() => handlePermanentlyDeleteProject(proj)}
-                          className="flex h-8 w-8 items-center justify-center border border-red-500/20 bg-red-950/20 text-red-300 hover:border-red-400 hover:bg-red-500 hover:text-white"
-                          title="Delete permanently"
-                          id={`permanent-delete-btn-${proj.id}`}
+                          onClick={() => handleOpenEdit(proj)}
+                          className="flex h-8 w-8 items-center justify-center border border-white/5 bg-transparent text-neutral-400 hover:border-white/20 hover:text-white"
+                          title="Edit Project"
+                          id={`edit-btn-${proj.id}`}
                         >
-                          <X className="h-3.5 w-3.5" />
+                          <Edit3 className="h-3.5 w-3.5" />
                         </button>
-                      )}
+                        <button
+                          onClick={() => handleDeleteProject(proj, !Boolean(proj.archived))}
+                          className="flex h-8 w-8 items-center justify-center border border-white/5 bg-transparent text-neutral-400 hover:border-red-500/20 hover:text-red-400"
+                          title={proj.archived ? 'Restore Project' : 'Archive Project'}
+                          id={`delete-btn-${proj.id}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                        {proj.archived && (
+                          <button
+                            onClick={() => handlePermanentlyDeleteProject(proj)}
+                            className="flex h-8 w-8 items-center justify-center border border-red-500/20 bg-red-950/20 text-red-300 hover:border-red-400 hover:bg-red-500 hover:text-white"
+                            title="Delete permanently"
+                            id={`permanent-delete-btn-${proj.id}`}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
 
+                </div>
+                <section aria-labelledby="work-order-heading" className="min-w-0 self-start rounded-lg border border-white/10 bg-[#090909]/60 p-4 lg:sticky lg:top-6">
+                  <h2 id="work-order-heading" className="text-sm font-semibold text-white">Work page order</h2>
+                  <p className="mt-1 text-xs text-neutral-400">Use the arrows to arrange published projects. Changes appear on the work page.</p>
+                  {(workOrder.error || orderingError) && <p role="alert" className="mt-3 text-xs text-red-300">{orderingError || workOrder.error}</p>}
+                  {!workOrder.loaded ? <p className="mt-4 text-xs text-neutral-400">Loading order…</p> : orderedWorks.length === 0 ? <p className="mt-4 text-xs text-neutral-400">No published projects to reorder.</p> : (
+                    <ol tabIndex={0} aria-label="Published projects in work page order" className="mt-3 max-h-[min(60vh,32rem)] overflow-y-auto divide-y divide-white/5 pr-1 focus-visible:outline focus-visible:outline-1 focus-visible:outline-neutral-400">
+                      {orderedWorks.map((project, index) => (
+                        <li key={project.id} className="flex items-center gap-2 py-1.5">
+                          <span className="w-5 shrink-0 text-xs tabular-nums text-neutral-500">{index + 1}</span>
+                          <span className="min-w-0 flex-1 truncate text-sm text-neutral-200">{project.title}</span>
+                          <div className="flex shrink-0 gap-1">
+                            <button type="button" aria-label={`Move ${project.title} up`} title="Move up" disabled={index === 0 || orderingBusy || Boolean(workOrder.error)} onClick={() => moveWork(index, -1)} className="flex h-8 w-8 items-center justify-center rounded border border-white/10 text-neutral-300 hover:border-white/30 hover:text-white disabled:opacity-30"><ArrowUp className="h-4 w-4" /></button>
+                            <button type="button" aria-label={`Move ${project.title} down`} title="Move down" disabled={index === orderedWorks.length - 1 || orderingBusy || Boolean(workOrder.error)} onClick={() => moveWork(index, 1)} className="flex h-8 w-8 items-center justify-center rounded border border-white/10 text-neutral-300 hover:border-white/30 hover:text-white disabled:opacity-30"><ArrowDown className="h-4 w-4" /></button>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </section>
+
+              </div>
             </section>
           ) : localTab === 'inquiries' ? (
 

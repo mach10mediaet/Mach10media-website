@@ -25,6 +25,8 @@ import { collection, doc, getDoc, onSnapshot, query, orderBy } from 'firebase/fi
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { auth, db, setAccessToken, signInWithGoogle } from './firebase';
 import { useSiteSetting } from './hooks/useSiteSetting';
+import { useWorkOrder } from './hooks/useWorkOrder';
+import { sortWorkProjects } from './utils/workOrder';
 
 // ── Path-based routing (SPA) ──
 // `/work/:alias` deep-links to projects; admin stays on the `#/slug` hash route.
@@ -424,6 +426,7 @@ export default function App() {
 
   // Core synchronized dynamic projects array
   const [projects, setProjects] = useState<Project[]>([]);
+  const workOrder = useWorkOrder();
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectsError, setProjectsError] = useState<string | null>(null);
   const [diagnosticEvents, setDiagnosticEvents] = useState<AppDiagnosticEvent[]>([]);
@@ -572,7 +575,7 @@ export default function App() {
         }
         return (
           <WorkView
-            projects={publicProjects}
+            projects={sortWorkProjects(publicProjects, workOrder.ids)}
             onNavigateToProject={handleNavigateToProject}
           />
         );
@@ -655,6 +658,7 @@ export default function App() {
             onLogOut={handleLogOut}
             diagnosticEvents={diagnosticEvents}
             projectsError={projectsError}
+            workOrder={workOrder}
             memberProfile={memberProfile}
           />
         );
